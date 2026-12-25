@@ -151,7 +151,7 @@
     ['x', 'y', 'z'].forEach((k) => {
       const vals = recent.map((s) => s[k]);
       const range = Math.max.apply(null, vals) - Math.min.apply(null, vals);
-      if (range > 0.4) stable = false;
+      if (range > 0.2) stable = false;
     });
     if (!stable) {
       return { ready: false, text: 'Das Handy wie angegeben und ruhig positionieren.' };
@@ -159,7 +159,7 @@
 
     // Dominante Achse (Erdbeschleunigung muss auf einer Achse liegen)
     const mag = Math.sqrt(m.x * m.x + m.y * m.y + m.z * m.z);
-    if (mag < 6 || mag > 13) {
+    if (mag < 9 || mag > 11) {
       return { ready: false, text: 'Beschleunigung nicht plausibel (' + mag.toFixed(1) + ' m/s²).' };
     }
     const comps = [
