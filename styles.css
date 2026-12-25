@@ -1,22 +1,243 @@
 :root {
   color-scheme: light;
-  background: #f3f6fb;
+  --bg: #f3f6fb;
+  --surface: #ffffff;
+  --text-primary: #1a2332;
+  --text-secondary: #6b7280;
+  --text-tertiary: #9ca3af;
+  --accent: #175cd3;
+  --accent-hover: #1248a8;
+  --border-subtle: #e5e7eb;
+  --radius-lg: 20px;
+  --radius-md: 12px;
+  --shadow-card: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-dropdown: 0 4px 12px rgba(16, 24, 40, 0.08), 0 2px 4px rgba(16, 24, 40, 0.04);
 }
 
 * {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 html,
 body {
   min-width: 320px;
   min-height: 100%;
-  margin: 0;
-  background: #f3f6fb;
+  background: var(--bg);
 }
 
 body,
 #app {
   min-height: 100vh;
   min-height: 100dvh;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: var(--text-primary);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+}
+
+/* --- Koordinaten-Karte --- */
+
+.coord-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 28px 24px 32px;
+  margin-top: 8vh;
+}
+
+/* --- Dropdown-Leiste über der Breite --- */
+
+.coord-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.dropdown-trigger {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  transition: color 0.15s ease;
+}
+
+.dropdown-trigger:hover {
+  color: var(--accent);
+}
+
+.dropdown-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dropdown-trigger .chevron {
+  width: 10px;
+  height: 10px;
+  transition: transform 0.2s ease;
+}
+
+.dropdown.open .dropdown-trigger .chevron {
+  transform: rotate(180deg);
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 140px;
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-dropdown);
+  border: 1px solid var(--border-subtle);
+  padding: 6px;
+  z-index: 100;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+}
+
+.dropdown.open .dropdown-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.dropdown-menu.right {
+  left: auto;
+  right: 0;
+}
+
+.dropdown-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.12s ease;
+}
+
+.dropdown-item:hover {
+  background: var(--bg);
+}
+
+.dropdown-item.active {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* --- Koordinatenanzeige --- */
+
+.coord-display {
+  display: flex;
+  flex-direction: column;
+}
+
+.coord-row {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 14px;
+  padding: 10px 0;
+}
+
+.coord-row + .coord-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.coord-label {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  width: 48px;
+  flex-shrink: 0;
+}
+
+.coord-value {
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  line-height: 1.2;
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+}
+
+/* Gruppen: Zahl + Einheitssymbol kleben zusammen */
+.coord-group {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+/* Feste Breiten damit Symbole übereinander stehen */
+.coord-int {
+  display: inline-block;
+  min-width: 3ch;
+  text-align: right;
+}
+
+.coord-dec {
+  display: inline-block;
+  text-align: left;
+}
+
+.coord-min {
+  display: inline-block;
+  min-width: 2ch;
+  text-align: right;
+}
+
+.coord-sec {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.coord-value .direction {
+  font-size: 0.6em;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-left: 2px;
 }
