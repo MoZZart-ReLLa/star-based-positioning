@@ -10,6 +10,7 @@
     longitude: 13.4050,
     latMode: 'geodaetisch',
     format: 'DD',        // 'DD' oder 'DMS'
+    gyroCalibrated: false,
   };
 
   const LAT_MODES = [
@@ -23,6 +24,86 @@
     { id: 'DD', label: 'DD' },
     { id: 'DMS', label: 'DMS' },
   ];
+
+  // ---------------------------------------------------------------------------
+  // Gyroskop-Kalibrierung
+  // ---------------------------------------------------------------------------
+
+  // Symbol: drei Pfeile um die (nicht dargestellten) Drehachsen
+  const CALIBRATION_ICON =
+    '<svg class="calibration-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<g transform="rotate(0 12 12)">' +
+        '<path d="M3.5 12a8.5 3.6 0 1 0 17 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<polygon points="18.9,9.6 20.5,7.6 22.1,9.6" fill="currentColor"/>' +
+      '</g>' +
+      '<g transform="rotate(60 12 12)">' +
+        '<path d="M3.5 12a8.5 3.6 0 1 0 17 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<polygon points="18.9,9.6 20.5,7.6 22.1,9.6" fill="currentColor"/>' +
+      '</g>' +
+      '<g transform="rotate(120 12 12)">' +
+        '<path d="M3.5 12a8.5 3.6 0 1 0 17 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<polygon points="18.9,9.6 20.5,7.6 22.1,9.6" fill="currentColor"/>' +
+      '</g>' +
+    '</svg>';
+
+  function createCalibrationButton() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'calibration-btn' + (state.gyroCalibrated ? ' calibrated' : '');
+    btn.setAttribute('aria-label', 'Kalibrierung des Gyroskops');
+    btn.title = 'Kalibrierung des Gyroskops';
+    btn.innerHTML = CALIBRATION_ICON;
+    btn.addEventListener('click', () => {
+      openCalibrationModal();
+      // Platzhalter bis die echte Kalibrierroutine implementiert ist:
+      // das Öffnen des Fensters markiert die Kalibrierung als durchgeführt.
+      if (!state.gyroCalibrated) {
+        state.gyroCalibrated = true;
+        btn.classList.add('calibrated');
+      }
+    });
+    return btn;
+  }
+
+  function openCalibrationModal() {
+    closeCalibrationModal();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'calibration-modal';
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeCalibrationModal();
+    });
+
+    const modal = document.createElement('div');
+    modal.className = 'modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Kalibrierung');
+    modal.innerHTML =
+      '<div class="modal-header">' +
+        '<h2 class="modal-title">Kalibrierung</h2>' +
+        '<button type="button" class="modal-close" aria-label="Schließen">&times;</button>' +
+      '</div>' +
+      '<div class="modal-body"></div>';
+
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+
+    const closeBtn = modal.querySelector('.modal-close');
+    if (closeBtn) closeBtn.addEventListener('click', closeCalibrationModal);
+    document.addEventListener('keydown', onCalibrationEsc);
+  }
+
+  function closeCalibrationModal() {
+    const existing = document.getElementById('calibration-modal');
+    if (existing) existing.remove();
+    document.removeEventListener('keydown', onCalibrationEsc);
+  }
+
+  function onCalibrationEsc(e) {
+    if (e.key === 'Escape') closeCalibrationModal();
+  }
 
   // ---------------------------------------------------------------------------
   // Koordinaten formatieren
@@ -188,7 +269,14 @@
       },
     });
 
-    toolbar.appendChild(modeDropdown);
+    const calibrationButton = createCalibrationButton();
+
+    const toolbarLeft = document.createElement('div');
+    toolbarLeft.className = 'toolbar-left';
+    toolbarLeft.appendChild(modeDropdown);
+    toolbarLeft.appendChild(calibrationButton);
+
+    toolbar.appendChild(toolbarLeft);
     toolbar.appendChild(formatDropdown);
 
     // --- Koordinatenanzeige ---
