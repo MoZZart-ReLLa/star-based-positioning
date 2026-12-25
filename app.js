@@ -68,11 +68,11 @@
   // aus den gemessenen Werten (dominante Achse + Vorzeichen), nicht starr vorgeben.
   const CAL_SIDES = [
     { id: '+Z', label: 'Display nach oben', hint: 'Lege das Handy mit dem Display nach oben hin (Rückseite auf der Unterlage).' },
-    { id: '-Y', label: 'Stehend', hint: 'Stelle das Handy aufrecht hin, auf der Unterseite.' },
+    { id: '-Y', label: 'Stehen', hint: 'Stelle das Handy aufrecht hin, auf der Unterseite.' },
+    { id: '-X', label: 'Linke Seite', hint: 'Lege das Handy mit der linken Seite nach unten hin.' },
+    { id: '+Y', label: 'Auf dem Kopf', hint: 'Stelle das Handy auf dem Kopf hin, auf der Oberseite.' },
     { id: '+X', label: 'Rechte Seite', hint: 'Lege das Handy mit der rechten Seite nach unten hin.' },
     { id: '-Z', label: 'Display nach unten', hint: 'Lege das Handy mit dem Display nach unten hin.' },
-    { id: '-X', label: 'Linke Seite', hint: 'Lege das Handy mit der linken Seite nach unten hin.' },
-    { id: '+Y', label: 'Stehend umgekehrt', hint: 'Stelle das Handy aufrecht hin, auf der Oberseite.' },
   ];
 
   const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null, stableSince: null };
@@ -441,9 +441,9 @@
     function round6(v) { return Math.round(v * 1e6) / 1e6; }
 
     // Gegenrichtungs-Pruefung: Die letzten drei Messwerte muessen die
-    // negative Richtung der ersten drei bestaetigen (Paare 1<->4, 2<->6, 3<->5).
+    // negative Richtung der ersten drei bestaetigen (Paare 1<->6, 2<->4, 3<->5).
     const stepIds = Object.keys(CAL_STATE.measurements);
-    const PAIRS = [[0, 3], [1, 5], [2, 4]];
+    const PAIRS = [[0, 5], [1, 3], [2, 4]];
     for (const pair of PAIRS) {
       const a = CAL_STATE.measurements[stepIds[pair[0]]];
       const b = CAL_STATE.measurements[stepIds[pair[1]]];
