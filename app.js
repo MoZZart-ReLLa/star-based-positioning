@@ -67,7 +67,7 @@
   // Die ersten drei Lagen dienen als Referenz. Die Achsenzuordnung erfolgt
   // aus den gemessenen Werten (dominante Achse + Vorzeichen), nicht starr vorgeben.
   const CAL_SIDES = [
-    { id: '+Z', label: 'Display nach oben', hint: 'Lege das Handy mit dem Display nach oben hin (Rückseite auf der Unterlage).' },
+    { id: '+Z', label: 'Display nach oben', hint: 'Lege das Handy mit dem Display nach oben hin.' },
     { id: '-Y', label: 'Stehen', hint: 'Stelle das Handy aufrecht hin, auf der Unterseite.' },
     { id: '-X', label: 'Linke Seite', hint: 'Lege das Handy mit der linken Seite nach unten hin.' },
     { id: '+Y', label: 'Auf dem Kopf', hint: 'Stelle das Handy auf dem Kopf hin, auf der Oberseite.' },
@@ -154,7 +154,7 @@
       if (range > 0.4) stable = false;
     });
     if (!stable) {
-      return { ready: false, text: 'Handy bewegen … bitte ruhig liegen lassen.' };
+      return { ready: false, text: 'Das Handy wie angegeben und ruhig positionieren.' };
     }
 
     // Dominante Achse (Erdbeschleunigung muss auf einer Achse liegen)
@@ -218,12 +218,7 @@
     for (let i = 0; i < stepIds.length; i++) {
       const prev = CAL_STATE.measurements[stepIds[i]];
       if (dominantKey(prev) === key) {
-        return { ok: false, text: 'Diese Lage wurde schon gemessen (Messwert ' + (i + 1) + '). Bitte weiter drehen.' };
-      }
-      const angle = angleDeg(avg, prev);
-      if (angle < MIN_ROTATION_DEG) {
-        return { ok: false, text: 'Zu wenig gedreht im Vergleich zu Messwert ' + (i + 1) + ' (' +
-          angle.toFixed(0) + '°). Bitte weiter drehen.' };
+        return { ok: false, text: 'Diese Lage wurde schon gemessen. Bitte weiter drehen.' };
       }
     }
     return { ok: true };
