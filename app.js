@@ -220,6 +220,30 @@
     return { x: sum.x / recent.length, y: sum.y / recent.length, z: sum.z / recent.length };
   }
 
+  // Mittelwert und Standardabweichung des Mittelwerts (Standardfehler
+  // sigma/sqrt(n)) je Komponente ueber die letzte Sekunde der Messreihe.
+  // Liefer { mean: {x,y,z}, std: {x,y,z}, n } oder null bei zu wenigen Samples.
+  function currentStats() {
+    const recent = CAL_STATE.samples.filter((s) => s.t >= Date.now() - 1000);
+    const n = recent.length;
+    if (n < 5) return null;
+    const mean = { x: 0, y: 0, z: 0 };
+    recent.forEach((s) => { mean.x += s.x; mean.y += s.y; mean.z += s.z; });
+    mean.x /= n; mean.y /= n; mean.z /= n;
+    const varSum = { x: 0, y: 0, z: 0 };
+    recent.forEach((s) => {
+      varSum.x += (s.x - mean.x) * (s.x - mean.x);
+      varSum.y += (s.y - mean.y) * (s.y - mean.y);
+      varSum.z += (s.z - mean.z) * (s.z - mean.z);
+    });
+    const std = {
+      x: Math.sqrt(varSum.x / (n - 1) / n),
+      y: Math.sqrt(varSum.y / (n - 1) / n),
+      z: Math.sqrt(varSum.z / (n - 1) / n),
+    };
+    return { mean: mean, std: std, n: n };
+  }
+
   // Sperre: neue Messung nur, wenn sie sich deutlich von allen bisherigen
   // Messwerten unterscheidet (minimum 25 Grad Drehung und neue Achsenrichtung)
   function rotationCheck(avg) {
@@ -447,11 +471,18 @@
 
   // Automatische Messung: Mittelwert über die stabile Messreihe (letzte 1 s)
   function captureMeasurement() {
-    const avg = currentAverage();
-    if (!avg) return;
+    const stats = currentStats();
+    if (!stats) return;
+    const avg = stats.mean;
 
     const side = CAL_SIDES[CAL_STATE.index];
-    CAL_STATE.measurements[side.id] = avg;
+    // Mittelwert zusammen mit der Standardabweichung des Mittelwerts
+    // (Standardfehler je Komponente) und der Sample-Anzahl ablegen.
+    CAL_STATE.measurements[side.id] = {
+      x: avg.x, y: avg.y, z: avg.z,
+      std: stats.std,
+      n: stats.n,
+    };
     CAL_STATE.samples = [];
     CAL_STATE.stableSince = null;
     calibrationBeep(); // Signalton: weiter drehen
@@ -464,19 +495,19 @@
     }
   }
 
-  // Kleinste Quadrate: für jede Achse k gilt m_k = (a(+k) - a(-k)) / 2,
-  // danach Stärke der Erdbeschleunigung und orthonormalisierte Achsen.
   // ---------------------------------------------------------------------------
   // Ausgleich — HIER die eigene Implementierung eintragen.
   //
   // Input: measurements — Objekt mit den sechs gemittelten Messwerten,
   //   verschluesselt nach dominanter Achse + Vorzeichen:
   //   {
-  //     '+X': { x, y, z }, '-X': { x, y, z },
-  //     '+Y': { x, y, z }, '-Y': { x, y, z },
-  //     '+Z': { x, y, z }, '-Z': { x, y, z },
+  //     '+X': { x, y, z, std: { x, y, z }, n }, '-X': { ... }, ...
   //   }
-  //   (Rohwerte in m/s² inkl. Gravitation, Offset, Skalierung, Fehlstellung.)
+  //   x/y/z: Mittelwerte in m/s² (Rohwerte inkl. Gravitation, Offset,
+  //          Skalierung, Fehlstellung).
+  //   std:   Standardabweichung des Mittelwerts (Standardfehler
+  //          sigma/sqrt(n)) je Komponente in m/s².
+  //   n:     Anzahl der Samples, aus denen der Mittelwert gebildet wurde.
   //
   // Erwartete Rueckgabe (Vertrag fuer Speicherung, Anzeige, applyCalibration):
   //   {
