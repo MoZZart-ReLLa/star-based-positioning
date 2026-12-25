@@ -411,3 +411,16 @@ body {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+.calib-status {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+  margin: 4px 0 10px;
+  min-height: 1.2em;
+}
+
+.calib-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

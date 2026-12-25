@@ -73,7 +73,7 @@
     { id: '-Y', label: 'Unterseite' },
   ];
 
-  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null };
+  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null };
 
   // Kurzer Signalton: zeigt an, dass weiter gedreht werden soll
   function calibrationBeep() {
@@ -99,8 +99,85 @@
   function onDeviceMotion(e) {
     const a = e.accelerationIncludingGravity;
     if (a && typeof a.x === 'number' && typeof a.y === 'number' && typeof a.z === 'number') {
-      CAL_STATE.lastMotion = { x: a.x, y: a.y, z: a.z, t: Date.now() };
+      const sample = { x: a.x, y: a.y, z: a.z, t: Date.now() };
+      CAL_STATE.lastMotion = sample;
+      CAL_STATE.samples.push(sample);
+      // Nur die letzten 2 Sekunden behalten
+      const cutoff = Date.now() - 2000;
+      CAL_STATE.samples = CAL_STATE.samples.filter((s) => s.t >= cutoff);
     }
+  }
+
+  // Prueft, ob das Handy auf der demanded Seite liegt und ruht:
+  // - Beschleunigung liegt hauptsächlich auf einer Achse (|dominant| > 90 % des Betrags)
+  // - die dominante Achse und ihr Vorzeichen passen zur demanded Seite
+  // - die Messwerte aendern sich ueber 1 Sekunde nur minimal (Stabilitaet)
+  function checkPosition() {
+    const m = CAL_STATE.lastMotion;
+    if (!m || (Date.now() - m.t) > 1000) {
+      return { ready: false, text: 'Warte auf Sensordaten …' };
+    }
+    const recent = CAL_STATE.samples.filter((s) => s.t >= Date.now() - 1000);
+    if (recent.length < 5) {
+      return { ready: false, text: 'Messreihe wird gesammelt …' };
+    }
+
+    // Stabilitaet: minimale Aenderung der Komponenten ueber die letzten 1 s
+    let stable = true;
+    ['x', 'y', 'z'].forEach((k) => {
+      const vals = recent.map((s) => s[k]);
+      const range = Math.max.apply(null, vals) - Math.min.apply(null, vals);
+      if (range > 0.4) stable = false;
+    });
+    if (!stable) {
+      return { ready: false, text: 'Handy bewegen … bitte ruhig liegen lassen.' };
+    }
+
+    // Dominante Achse (Erdbeschleunigung muss auf einer Achse liegen)
+    const mag = Math.sqrt(m.x * m.x + m.y * m.y + m.z * m.z);
+    if (mag < 6 || mag > 13) {
+      return { ready: false, text: 'Beschleunigung nicht plausibel (' + mag.toFixed(1) + ' m/s²).' };
+    }
+    const comps = [
+      { axis: 'X', value: m.x },
+      { axis: 'Y', value: m.y },
+      { axis: 'Z', value: m.z },
+    ];
+    comps.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    const dominant = comps[0];
+    if (Math.abs(dominant.value) < 0.9 * mag) {
+      return { ready: false, text: 'Handy nicht auf einer Seite liegend (achsenfremd).' };
+    }
+
+    // Erwartete Achse und Vorzeichen aus der demanded Seite
+    const side = CAL_SIDES[CAL_STATE.index];
+    const expectedAxis = side.id[1];
+    const expectedSign = side.id[0];
+    if (dominant.axis !== expectedAxis || (dominant.value > 0 ? '+' : '-') !== expectedSign) {
+      return { ready: false, text: 'Falsche Seite: Bitte Seite ' + side.label + ' nach unten legen.' };
+    }
+
+    return { ready: true, text: 'Position stimmt, Handy ruht. Messwert aufnehmen.' };
+  }
+
+  function startCalibrationMonitor() {
+    stopCalibrationMonitor();
+    CAL_STATE.timer = setInterval(() => {
+      const result = checkPosition();
+      CAL_STATE.ready = result.ready;
+      const status = document.getElementById('calib-status');
+      if (status) status.textContent = result.text;
+      const btn = document.getElementById('calib-measure');
+      if (btn) btn.disabled = !result.ready;
+    }, 100);
+  }
+
+  function stopCalibrationMonitor() {
+    if (CAL_STATE.timer) {
+      clearInterval(CAL_STATE.timer);
+      CAL_STATE.timer = null;
+    }
+    CAL_STATE.ready = false;
   }
 
   function requestSensorPermission() {
@@ -191,6 +268,7 @@
     if (existing) existing.remove();
     document.removeEventListener('keydown', onCalibrationEsc);
     window.removeEventListener('devicemotion', onDeviceMotion);
+    stopCalibrationMonitor();
   }
 
   function onCalibrationEsc(e) {
@@ -212,16 +290,26 @@
       (needsPermission
         ? '<button type="button" class="calib-action" id="calib-permission">Sensorzugriff erlauben</button>'
         : '') +
-      '<button type="button" class="calib-action primary" id="calib-measure">Messwert aufnehmen</button>' +
+      '<p class="calib-status" id="calib-status">Prüfe Position …</p>' +
+      '<button type="button" class="calib-action primary" id="calib-measure" disabled>Messwert aufnehmen</button>' +
       '<p class="calib-msg" id="calib-msg"></p>';
 
     const permBtn = document.getElementById('calib-permission');
     if (permBtn) permBtn.addEventListener('click', requestSensorPermission);
-    document.getElementById('calib-measure').addEventListener('click', takeMeasurement);
+    const measureBtn = document.getElementById('calib-measure');
+    measureBtn.addEventListener('click', takeMeasurement);
+    measureBtn.disabled = true;
+    CAL_STATE.ready = false;
+    CAL_STATE.samples = [];
+    startCalibrationMonitor();
   }
 
   function takeMeasurement() {
     const msg = document.getElementById('calib-msg');
+    if (!CAL_STATE.ready) {
+      if (msg) msg.textContent = 'Bitte warten: Handy muss ruhig liegen und auf der demanded Seite liegen.';
+      return;
+    }
     const m = CAL_STATE.lastMotion;
     if (!m || (Date.now() - m.t) > 2000) {
       if (msg) msg.textContent = 'Keine aktuellen Sensordaten. Sensorzugriff erlauben und Handy bewegen.';
@@ -229,6 +317,7 @@
     }
     const side = CAL_SIDES[CAL_STATE.index];
     CAL_STATE.measurements[side.id] = { x: m.x, y: m.y, z: m.z };
+    CAL_STATE.samples = [];
     calibrationBeep(); // Signalton: weiter drehen
     CAL_STATE.index++;
 
@@ -287,6 +376,7 @@
     CAL_STATE.index = 0;
     CAL_STATE.measurements = {};
     window.removeEventListener('devicemotion', onDeviceMotion);
+    stopCalibrationMonitor();
     renderCalibrationResult(result);
   }
 
