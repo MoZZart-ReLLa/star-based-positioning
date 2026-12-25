@@ -178,6 +178,57 @@
     return { ready: true, text: 'Position stimmt, Handy ruht. Messwert wird automatisch aufgenommen.' };
   }
 
+  const MIN_ROTATION_DEG = 25;
+
+  function dominantKey(v) {
+    const comps = [
+      { axis: 'X', value: v.x },
+      { axis: 'Y', value: v.y },
+      { axis: 'Z', value: v.z },
+    ];
+    comps.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+    const dom = comps[0];
+    return (dom.value > 0 ? '+' : '-') + dom.axis;
+  }
+
+  function angleDeg(a, b) {
+    const la = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+    const lb = Math.sqrt(b.x * b.x + b.y * b.y + b.z * b.z);
+    if (la === 0 || lb === 0) return 0;
+    const cos = (a.x * b.x + a.y * b.y + a.z * b.z) / (la * lb);
+    return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
+  }
+
+  function currentAverage() {
+    const recent = CAL_STATE.samples.filter((s) => s.t >= Date.now() - 1000);
+    if (recent.length < 5) return null;
+    const sum = recent.reduce(
+      (acc, s) => ({ x: acc.x + s.x, y: acc.y + s.y, z: acc.z + s.z }),
+      { x: 0, y: 0, z: 0 }
+    );
+    return { x: sum.x / recent.length, y: sum.y / recent.length, z: sum.z / recent.length };
+  }
+
+  // Sperre: neue Messung nur, wenn sie sich deutlich von allen bisherigen
+  // Messwerten unterscheidet (minimum 25 Grad Drehung und neue Achsenrichtung)
+  function rotationCheck(avg) {
+    if (!avg) return { ok: false, text: 'Messreihe wird gesammelt …' };
+    const key = dominantKey(avg);
+    const stepIds = Object.keys(CAL_STATE.measurements);
+    for (let i = 0; i < stepIds.length; i++) {
+      const prev = CAL_STATE.measurements[stepIds[i]];
+      if (dominantKey(prev) === key) {
+        return { ok: false, text: 'Diese Lage wurde schon gemessen (Messwert ' + (i + 1) + '). Bitte weiter drehen.' };
+      }
+      const angle = angleDeg(avg, prev);
+      if (angle < MIN_ROTATION_DEG) {
+        return { ok: false, text: 'Zu wenig gedreht im Vergleich zu Messwert ' + (i + 1) + ' (' +
+          angle.toFixed(0) + '°). Bitte weiter drehen.' };
+      }
+    }
+    return { ok: true };
+  }
+
   const STABLE_HOLD_MS = 1500;
 
   function startCalibrationMonitor() {
@@ -195,8 +246,16 @@
           const remaining = Math.max(0, (STABLE_HOLD_MS - heldFor) / 1000).toFixed(1);
           status.textContent = 'Position stimmt. Automatische Messung in ' + remaining + ' s …';
         }
-        // Lange genug ruhig und korrekt liegend: Mittelwert aufnehmen
-        if (heldFor >= STABLE_HOLD_MS) captureMeasurement();
+        // Lange genug ruhig und korrekt liegend: Sperre, dann Mittelwert aufnehmen
+        if (heldFor >= STABLE_HOLD_MS) {
+          const check = rotationCheck(currentAverage());
+          if (!check.ok) {
+            CAL_STATE.stableSince = null;
+            if (status) status.textContent = check.text;
+          } else {
+            captureMeasurement();
+          }
+        }
       } else {
         CAL_STATE.stableSince = null;
         if (status) status.textContent = result.text;
@@ -354,13 +413,8 @@
 
   // Automatische Messung: Mittelwert über die stabile Messreihe (letzte 1 s)
   function captureMeasurement() {
-    const recent = CAL_STATE.samples.filter((s) => s.t >= Date.now() - 1000);
-    if (recent.length < 5) return;
-    const sum = recent.reduce(
-      (acc, s) => ({ x: acc.x + s.x, y: acc.y + s.y, z: acc.z + s.z }),
-      { x: 0, y: 0, z: 0 }
-    );
-    const avg = { x: sum.x / recent.length, y: sum.y / recent.length, z: sum.z / recent.length };
+    const avg = currentAverage();
+    if (!avg) return;
 
     const side = CAL_SIDES[CAL_STATE.index];
     CAL_STATE.measurements[side.id] = avg;
@@ -390,15 +444,7 @@
     const byKey = {};
     Object.keys(CAL_STATE.measurements).forEach((stepId) => {
       const v = CAL_STATE.measurements[stepId];
-      const comps = [
-        { axis: 'X', value: v.x },
-        { axis: 'Y', value: v.y },
-        { axis: 'Z', value: v.z },
-      ];
-      comps.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-      const dom = comps[0];
-      const key = (dom.value > 0 ? '+' : '-') + dom.axis;
-      byKey[key] = v;
+      byKey[dominantKey(v)] = v;
     });
 
     const required = ['+X', '-X', '+Y', '-Y', '+Z', '-Z'];
