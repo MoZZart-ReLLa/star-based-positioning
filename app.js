@@ -53,10 +53,10 @@
 
   // ---------------------------------------------------------------------------
   // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren.
-  // Misst Offset, tatsaechliche Achsenrichtungen und Amplituden und
-  // speichert die Kalibriermatrix M = S * g im Cookie. Anwendung ueber
-  // applyCalibration(): korrigiert = M^-1 * (roh - offset), so dass der
-  // Schwerkraftsvektor in jeder Orientierung naeherungsweise Laenge 1 hat.
+  // Der eigentliche Ausgleich liegt in computeCalibration(measurements)
+  // (eigene Implementierung, derzeit leer). Dessen Ergebnis wird im Cookie
+  // gespeichert; applyCalibration() wendet es auf Rohwerte an:
+  // korrigiert = M^-1 * (roh - offset).
   // ---------------------------------------------------------------------------
 
   // Symbol: drei Pfeile um die (nicht dargestellten) Drehachsen
@@ -467,11 +467,39 @@
 
   // Kleinste Quadrate: für jede Achse k gilt m_k = (a(+k) - a(-k)) / 2,
   // danach Stärke der Erdbeschleunigung und orthonormalisierte Achsen.
-  function finishCalibration() {
-    function len(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
-    function scale(a, s) { return { x: a.x * s, y: a.y * s, z: a.z * s }; }
-    function round6(v) { return Math.round(v * 1e6) / 1e6; }
+  // ---------------------------------------------------------------------------
+  // Ausgleich — HIER die eigene Implementierung eintragen.
+  //
+  // Input: measurements — Objekt mit den sechs gemittelten Messwerten,
+  //   verschluesselt nach dominanter Achse + Vorzeichen:
+  //   {
+  //     '+X': { x, y, z }, '-X': { x, y, z },
+  //     '+Y': { x, y, z }, '-Y': { x, y, z },
+  //     '+Z': { x, y, z }, '-Z': { x, y, z },
+  //   }
+  //   (Rohwerte in m/s² inkl. Gravitation, Offset, Skalierung, Fehlstellung.)
+  //
+  // Erwartete Rueckgabe (Vertrag fuer Speicherung, Anzeige, applyCalibration):
+  //   {
+  //     g:          number,                    // mittlere Erdbeschleunigung (m/s²)
+  //     offset:     [ox, oy, oz],              // Nullpunktfehler (m/s²)
+  //     axes:       [ax, ay, az],              // je [x, y, z]: Spalten der
+  //                                           // Kalibriermatrix M
+  //     amplitudes: { x, y, z },               // Laengen der Achsenvektoren
+  //     angles:     { xy, xz, yz },            // Achsenwinkel in Grad
+  //   }
+  //   applyCalibration() rechnet korrigiert = M^-1 * (roh - offset) und
+  //   erwartet, dass der Schwerkraftsvektor damit in jeder Orientierung
+  //   naeherungsweise die Laenge 1 (in Einheiten von g) besitzt.
+  //   timestamp wird von finishCalibration() ergaenzt.
+  //   Rueckgabe null/undefined bricht die Kalibrierung mit Hinweis ab.
+  // ---------------------------------------------------------------------------
+  function computeCalibration(measurements) {
+    // TODO: eigenen Ausgleich implementieren.
+    return null;
+  }
 
+  function finishCalibration() {
     // Gegenrichtungs-Pruefung: Die letzten drei Messwerte muessen die
     // negative Richtung der ersten drei bestaetigen (Paare 1<->6, 2<->4, 3<->5).
     const stepIds = Object.keys(CAL_STATE.measurements);
@@ -504,54 +532,14 @@
       return;
     }
 
-    function axis(k) {
-      const ap = byKey['+' + k];
-      const am = byKey['-' + k];
-      return { x: (ap.x - am.x) / 2, y: (ap.y - am.y) / 2, z: (ap.z - am.z) / 2 };
+    // Eigener Ausgleich: die sechs Messwerte an computeCalibration()
+    // uebergeben. Dessen Ergebnis wird gespeichert und angezeigt.
+    const result = computeCalibration(byKey);
+    if (!result) {
+      renderCalibrationError('Die Ausgleichsfunktion computeCalibration() ist noch nicht implementiert (siehe app.js).');
+      return;
     }
-
-    const mx = axis('X');
-    const my = axis('Y');
-    const mz = axis('Z');
-
-    // Offset (Nullpunktfehler) b: Mittelwert aller sechs Messungen.
-    // Die wahren Schwerkraftsvektoren der sechs Lagen summieren sich zu
-    // null, daher bleibt im Mittel nur der Offset uebrig.
-    const all = Object.keys(CAL_STATE.measurements).map((k) => CAL_STATE.measurements[k]);
-    const sum = all.reduce(
-      (acc, v) => ({ x: acc.x + v.x, y: acc.y + v.y, z: acc.z + v.z }),
-      { x: 0, y: 0, z: 0 }
-    );
-    const offset = scale(sum, 1 / all.length);
-
-    // Die Achsenvektoren m_k sind die Spalten der Kalibriermatrix M = S * g.
-    // Sie werden NICHT orthogonalisiert: Richtung und Laenge jeder Spalte
-    // messen die tatsaechliche Achsenfehlstellung bzw. Amplitudenabweichung.
-    // Anwendung: korrigiert = M^-1 * (roh - offset). Dann besitzt der
-    // Schwerkraftsvektor in jeder Orientierung naeherungsweise Laenge 1
-    // (in Einheiten von g). Siehe applyCalibration().
-    const g = (len(mx) + len(my) + len(mz)) / 3;
-
-    const result = {
-      timestamp: Date.now(),
-      g: round6(g),
-      offset: [round6(offset.x), round6(offset.y), round6(offset.z)],
-      axes: [
-        [round6(mx.x), round6(mx.y), round6(mx.z)],
-        [round6(my.x), round6(my.y), round6(my.z)],
-        [round6(mz.x), round6(mz.y), round6(mz.z)],
-      ],
-      amplitudes: {
-        x: round6(len(mx)),
-        y: round6(len(my)),
-        z: round6(len(mz)),
-      },
-      angles: {
-        xy: round6(angleDeg(mx, my)),
-        xz: round6(angleDeg(mx, mz)),
-        yz: round6(angleDeg(my, mz)),
-      },
-    };
+    result.timestamp = Date.now();
 
     document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify(result)) +
       ';path=/;max-age=31536000;samesite=lax';
