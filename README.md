@@ -1,6 +1,6 @@
 # Position
 
-Eine bewusst **leere**, installierbare Offline-Web-App für iPhone und andere Browser. Der sichtbare Body enthält nur ein leeres `<main id="app">`-Element. Name und Home-Bildschirm-Symbol sind auf **Position** beziehungsweise ein **Fernglas mit gelbem Stern rechts oben** eingestellt.
+Eine bewusst **leere**, installierbare Offline-Web-App für iPhone und andere Browser. Der sichtbare Body enthält nur ein leeres `<main id="app">`-Element. Name und Home-Bildschirm-Symbol sind auf **Position** beziehungsweise einen **Sextanten ohne Stern** eingestellt.
 
 Die App besteht aus statischen Dateien, benötigt keinen Build-Schritt und lädt keine externen Ressourcen.
 
@@ -8,7 +8,7 @@ Die App besteht aus statischen Dateien, benötigt keinen Build-Schritt und lädt
 
 - Vollständig leere Oberfläche ohne Demo-Inhalte
 - App-Name **Position** im Manifest, HTML-Titel und für iOS
-- Fernglas-Stern-Icon als SVG sowie PNG in 180, 192 und 512 Pixeln
+- Sextanten-Icon ohne Stern als SVG sowie PNG in 180, 192 und 512 Pixeln
 - Installation über **Zum Home-Bildschirm** und Anzeige im Vollbild (`standalone`)
 - Offline-App-Shell über einen Service Worker
 - Keine lokale Datenspeicherung, Cloud oder Tracking
@@ -38,14 +38,14 @@ Falls nach einer Aktualisierung noch das alte Icon oder der alte Name angezeigt 
 
 ## Offline-Verhalten
 
-`sw.js` speichert beim Installieren alle Dateien der App-Shell im Cache `position-v1`:
+`sw.js` speichert beim Installieren alle Dateien der App-Shell im Cache `position-v2`:
 
 - Seitenaufrufe verwenden online das Netz und offline die zwischengespeicherte `index.html`.
 - Lokale statische Dateien werden bevorzugt aus dem Cache geladen.
 - Alte Caches der früheren Notiz-Vorlage werden bei der Aktivierung entfernt.
 - Es werden keine Drittanbieter- oder Cross-Origin-Anfragen zwischengespeichert.
 
-Wenn sich eine zwischengespeicherte Datei ändert, `CACHE_NAME` in `sw.js` erhöhen, beispielsweise von `position-v1` auf `position-v2`. Dadurch erhält die installierte App beim nächsten Online-Besuch die neue Version.
+Wenn sich eine zwischengespeicherte Datei ändert, `CACHE_NAME` in `sw.js` erhöhen, beispielsweise von `position-v2` auf `position-v3`. Dadurch erhält die installierte App beim nächsten Online-Besuch die neue Version.
 
 ## Anpassen
 

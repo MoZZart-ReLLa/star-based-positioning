@@ -1,18 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#175cd3"/>
-  <g fill="#ffffff">
-    <path d="M135 238h63l22 100H112zM292 238h63l23 100H270z"/>
-    <rect x="196" y="262" width="98" height="34" rx="14"/>
-    <rect x="125" y="200" width="80" height="46" rx="16"/>
-    <rect x="285" y="200" width="80" height="46" rx="16"/>
-    <circle cx="160" cy="350" r="62"/>
-    <circle cx="330" cy="350" r="62"/>
+
+  <!-- Messrahmen und Skalenbogen -->
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 112 106 372 M256 112 406 372" stroke-width="22"/>
+    <path d="M106 372 Q256 452 406 372" stroke-width="26"/>
   </g>
-  <circle cx="245" cy="279" r="17" fill="#175cd3"/>
-  <circle cx="245" cy="279" r="6" fill="#ffffff"/>
-  <circle cx="160" cy="350" r="38" fill="#0b43a0"/>
-  <circle cx="330" cy="350" r="38" fill="#0b43a0"/>
-  <ellipse cx="145" cy="333" rx="9" ry="12" fill="#84adff"/>
-  <ellipse cx="315" cy="333" rx="9" ry="12" fill="#84adff"/>
-  <polygon fill="#fdb022" points="360,88 374.7,119.8 409.4,123.9 383.8,147.7 390.6,182.1 360,165 329.4,182.1 336.2,147.7 310.6,123.9 345.3,119.8"/>
+
+  <!-- Skalenteilung -->
+  <g fill="none" stroke="#175cd3" stroke-width="5" stroke-linecap="round">
+    <path d="M374 366 389 398"/>
+    <path d="M256 392 256 427"/>
+    <path d="M138 366 123 398"/>
+  </g>
+
+  <!-- Beweglicher Indexarm mit Klemme -->
+  <path d="M256 112 295 389" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="295" cy="389" r="19" fill="#ffffff"/>
+  <circle cx="295" cy="389" r="8" fill="#175cd3"/>
+
+  <!-- Fernrohr mit Objektiv und Okular -->
+  <rect x="142" y="218" width="224" height="34" rx="12" fill="#ffffff"/>
+  <rect x="162" y="227" width="184" height="16" rx="6" fill="#175cd3"/>
+  <rect x="126" y="206" width="38" height="58" rx="12" fill="#ffffff"/>
+  <rect x="138" y="218" width="14" height="34" rx="6" fill="#84adff"/>
+  <rect x="358" y="226" width="34" height="18" rx="7" fill="#ffffff"/>
+  <rect x="374" y="231" width="14" height="8" rx="3" fill="#175cd3"/>
+
+  <!-- Indexspiegel am Drehpunkt -->
+  <circle cx="256" cy="112" r="30" fill="#ffffff"/>
+  <circle cx="256" cy="112" r="14" fill="#175cd3"/>
+  <circle cx="256" cy="112" r="5" fill="#84adff"/>
 </svg>

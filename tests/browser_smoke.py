@@ -221,7 +221,7 @@ def run_test():
                 client.command('WebDriver:Navigate', {'url': url})
                 worker = wait_for_service_worker(client)
             assert worker['controlled'], f'Seite wird nicht vom Service Worker kontrolliert: {worker}'
-            assert 'position-v1' in worker['caches'], worker
+            assert 'position-v2' in worker['caches'], worker
             online = read_empty_app(client)
             assert_empty_position_app(online)
             print('1. „Position“ ist leer; Service Worker und App-Shell sind aktiv:', worker)
