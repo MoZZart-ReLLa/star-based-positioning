@@ -240,21 +240,26 @@
       const status = document.getElementById('calib-status');
 
       if (result.ready) {
+        // Vor dem Countdown pruefen, ob diese Lage fuer den aktuellen
+        // Schritt ueberhaupt zugelassen ist (noch nicht gemessen und
+        // gegenueber allen bisherigen Messwerten genug gedreht).
+        // So startet kein Countdown, der anschliessend doch abgebrochen
+        // werden muesste (z. B. weil das Geraet nicht weiter gedreht wurde).
+        const check = rotationCheck(currentAverage());
+        if (!check.ok) {
+          CAL_STATE.stableSince = null;
+          if (status) status.textContent = check.text;
+          return;
+        }
         if (CAL_STATE.stableSince === null) CAL_STATE.stableSince = Date.now();
         const heldFor = Date.now() - CAL_STATE.stableSince;
         if (status) {
           const remaining = Math.max(0, (STABLE_HOLD_MS - heldFor) / 1000).toFixed(1);
           status.textContent = 'Position stimmt. Automatische Messung in ' + remaining + ' s …';
         }
-        // Lange genug ruhig und korrekt liegend: Sperre, dann Mittelwert aufnehmen
+        // Lange genug ruhig und korrekt liegend: Mittelwert aufnehmen
         if (heldFor >= STABLE_HOLD_MS) {
-          const check = rotationCheck(currentAverage());
-          if (!check.ok) {
-            CAL_STATE.stableSince = null;
-            if (status) status.textContent = check.text;
-          } else {
-            captureMeasurement();
-          }
+          captureMeasurement();
         }
       } else {
         CAL_STATE.stableSince = null;
@@ -356,11 +361,9 @@
     btn.addEventListener('click', () => {
       // AudioContext in der Nutzer Geste freischalten (Autoplay-Richtlinie)
       ensureAudioContext();
-      // Bei erneutem Klick: alte kalibrierte Werte löschen und neu starten
-      document.cookie = 'gyroCal=;path=/;max-age=0';
-      state.gyroCalibrated = false;
-      btn.classList.remove('calibrated');
-      updateLastCalibration();
+      // Die bisherige Kalibrierung bleibt gültig, bis eine neue Messung
+      // erfolgreich abgeschlossen und gespeichert wurde (finishCalibration).
+      // Bei Abbruch bleibt die alte Kalibrierung daher weiter bestehen.
       startCalibration();
     });
     return btn;
@@ -549,11 +552,7 @@
       '<button type="button" class="calib-action primary" id="calib-retry">Kalibrierung neu starten</button>';
     document.getElementById('calib-retry').addEventListener('click', () => {
       ensureAudioContext();
-      document.cookie = 'gyroCal=;path=/;max-age=0';
-      state.gyroCalibrated = false;
-      const btn = document.querySelector('.calibration-btn');
-      if (btn) btn.classList.remove('calibrated');
-      updateLastCalibration();
+      // Alte Kalibrierung bleibt bis zum erfolgreichen Abschluss gültig.
       startCalibration();
     });
   }
