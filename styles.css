@@ -212,10 +212,10 @@ body {
 }
 
 /* Feste Breiten damit Symbole übereinander stehen */
+/* Grad ohne Mindestbreite: ° klebt an der Zahl,
+   Abstand zwischen Grad/Minuten/Sekunden kommt nur aus dem einheitlichen Flex-Gap. */
 .coord-int {
   display: inline-block;
-  min-width: 3ch;
-  text-align: right;
 }
 
 .coord-dec {

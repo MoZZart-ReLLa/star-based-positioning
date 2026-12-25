@@ -38,7 +38,7 @@
     }
 
     if (state.format === 'DD') {
-      const [intPart, decPart] = absValue.toFixed(4).split('.');
+      const [intPart, decPart] = absValue.toFixed(5).split('.');
       return {
         html:
           `<span class="coord-group">` +
