@@ -1,0 +1,145 @@
+import json
+import re
+import struct
+import threading
+import unittest
+from functools import partial
+from html.parser import HTMLParser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class HtmlInspector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.assets = []
+        self.meta = {}
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == 'meta' and attributes.get('name'):
+            self.meta[attributes['name']] = attributes.get('content', '')
+        attribute = {'script': 'src', 'img': 'src', 'link': 'href'}.get(tag)
+        if attribute and attributes.get(attribute):
+            self.assets.append(attributes[attribute])
+
+
+def app_shell_urls():
+    source = (ROOT / 'sw.js').read_text(encoding='utf-8')
+    match = re.search(r'const APP_SHELL = \[(.*?)\];', source, re.DOTALL)
+    if not match:
+        raise AssertionError('APP_SHELL wurde in sw.js nicht gefunden')
+    return re.findall(r"['\"](\./[^'\"]*)['\"]", match.group(1))
+
+
+def local_path(url):
+    path = urlsplit(url).path
+    if path in ('', './'):
+        return ROOT
+    if path.startswith('./'):
+        return ROOT / path[2:]
+    return ROOT / path.lstrip('/')
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+
+class PwaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        cls.inspector = HtmlInspector()
+        cls.inspector.feed(cls.html)
+        cls.manifest = json.loads((ROOT / 'manifest.webmanifest').read_text(encoding='utf-8'))
+
+        handler = partial(QuietHandler, directory=str(ROOT))
+        cls.server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.server_thread.start()
+        cls.base_url = f'http://127.0.0.1:{cls.server.server_port}/'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.server_thread.join(timeout=5)
+
+    def test_manifest_supports_installed_standalone_app(self):
+        self.assertEqual(self.manifest['start_url'], './')
+        self.assertEqual(self.manifest['scope'], './')
+        self.assertEqual(self.manifest['display'], 'standalone')
+        self.assertEqual(self.manifest['lang'], 'de')
+        self.assertTrue(self.manifest['name'])
+        self.assertTrue(self.manifest['short_name'])
+
+    def test_manifest_icons_exist_with_declared_dimensions(self):
+        icons = self.manifest['icons']
+        self.assertGreaterEqual(len(icons), 2)
+        for icon in icons:
+            with self.subTest(icon=icon['src']):
+                path = local_path(icon['src'])
+                self.assertTrue(path.is_file(), f'Fehlendes Icon: {path}')
+                data = path.read_bytes()[:24]
+                self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+                width, height = struct.unpack('>II', data[16:24])
+                self.assertEqual(f'{width}x{height}', icon['sizes'])
+
+    def test_iphone_meta_tags_and_viewport_are_present(self):
+        self.assertEqual(self.inspector.meta.get('apple-mobile-web-app-capable'), 'yes')
+        self.assertEqual(self.inspector.meta.get('apple-mobile-web-app-title'), 'Offline-Notizen')
+        self.assertIn('viewport-fit=cover', self.inspector.meta.get('viewport', ''))
+        self.assertIn('./icons/apple-touch-icon.png', self.inspector.assets)
+
+    def test_all_html_assets_are_relative_and_exist(self):
+        for url in self.inspector.assets:
+            with self.subTest(asset=url):
+                parsed = urlsplit(url)
+                self.assertFalse(parsed.scheme or parsed.netloc, f'Externe Abhängigkeit: {url}')
+                self.assertFalse(parsed.path.startswith('/'), f'Absoluter Pfad: {url}')
+                self.assertTrue(local_path(url).exists(), f'Fehlende Datei: {url}')
+
+    def test_service_worker_precaches_complete_app_shell(self):
+        urls = set(app_shell_urls())
+        expected = {
+            './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+            './icons/favicon.svg', './icons/icon-192.png', './icons/icon-512.png',
+            './icons/apple-touch-icon.png',
+        }
+        self.assertTrue(expected.issubset(urls))
+        for url in urls:
+            with self.subTest(asset=url):
+                self.assertTrue(local_path(url).exists(), f'Fehlende App-Shell-Datei: {url}')
+
+    def test_app_shell_is_served_successfully(self):
+        for url in app_shell_urls():
+            with self.subTest(asset=url):
+                target = self.base_url + url[2:]
+                with urlopen(target, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertGreater(len(response.read()), 0)
+
+    def test_runtime_has_no_external_dependencies(self):
+        for name in ('index.html', 'styles.css', 'app.js', 'sw.js', 'manifest.webmanifest'):
+            source = (ROOT / name).read_text(encoding='utf-8')
+            with self.subTest(file=name):
+                self.assertIsNone(re.search(r'https?://', source), f'Externe URL in {name}')
+
+    def test_offline_and_local_storage_hooks_are_present(self):
+        worker = (ROOT / 'sw.js').read_text(encoding='utf-8')
+        app = (ROOT / 'app.js').read_text(encoding='utf-8')
+        self.assertIn("self.addEventListener('fetch'", worker)
+        self.assertIn("request.mode === 'navigate'", worker)
+        self.assertIn('cache.match(indexUrl)', worker)
+        self.assertIn('window.localStorage.setItem', app)
+        self.assertIn('window.localStorage.getItem', app)
+        self.assertIn("navigator.serviceWorker.register('./sw.js')", app)
+
+
+if __name__ == '__main__':
+    unittest.main()
