@@ -65,12 +65,12 @@
     '</svg>';
 
   const CAL_SIDES = [
-    { id: '+Z', label: 'Display' },
-    { id: '-Z', label: 'Rückseite' },
-    { id: '+X', label: 'rechte Seite' },
-    { id: '-X', label: 'linke Seite' },
-    { id: '+Y', label: 'Oberseite' },
-    { id: '-Y', label: 'Unterseite' },
+    { id: '+Z', label: 'Display nach oben', hint: 'Lege das Handy mit dem Display nach oben hin (Rückseite auf der Unterlage).' },
+    { id: '-Z', label: 'Display nach unten', hint: 'Lege das Handy mit dem Display nach unten hin.' },
+    { id: '+X', label: 'rechte Seite nach unten', hint: 'Lege das Handy mit der rechten Seite nach unten hin.' },
+    { id: '-X', label: 'linke Seite nach unten', hint: 'Lege das Handy mit der linken Seite nach unten hin.' },
+    { id: '+Y', label: 'Oberseite nach unten', hint: 'Lege das Handy mit der Oberseite nach unten hin.' },
+    { id: '-Y', label: 'Unterseite nach unten', hint: 'Lege das Handy mit der Unterseite nach unten hin.' },
   ];
 
   const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null, stableSince: null };
@@ -160,7 +160,7 @@
     const expectedAxis = side.id[1];
     const expectedSign = side.id[0];
     if (dominant.axis !== expectedAxis || (dominant.value > 0 ? '+' : '-') !== expectedSign) {
-      return { ready: false, text: 'Falsche Seite: Bitte Seite ' + side.label + ' nach unten legen.' };
+      return { ready: false, text: 'Falsche Seite. ' + side.hint };
     }
 
     return { ready: true, text: 'Position stimmt, Handy ruht. Messwert aufnehmen.' };
@@ -328,8 +328,7 @@
     body.innerHTML =
       '<div class="calib-step">Messwert ' + (CAL_STATE.index + 1) + ' von 6</div>' +
       pictogramSvg(side.id) +
-      '<p class="calib-hint">Lege das Handy mit der Seite <strong>' + side.label +
-      '</strong> nach unten, dann ruhig hinlegen.</p>' +
+      '<p class="calib-hint">' + side.hint + ' Dann ruhig hinlegen.</p>' +
       '<p class="calib-status" id="calib-status">Prüfe Position …</p>' +
       '<p class="calib-hint small">Die Messung erfolgt automatisch, sobald das Handy lange genug ruhig auf der richtigen Seite liegt.</p>' +
       '<p class="calib-msg" id="calib-msg"></p>';
@@ -429,6 +428,60 @@
       axesHtml +
       '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
     document.getElementById('calib-done').addEventListener('click', closeCalibrationModal);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Koordinaten formatieren
+  // ---------------------------------------------------------------------------
+
+  function formatCoordinate(value, isLatitude) {
+    const absValue = Math.abs(value);
+    let direction;
+    if (isLatitude) {
+      direction = value >= 0 ? 'N' : 'S';
+    } else {
+      direction = value >= 0 ? 'O' : 'W';
+    }
+
+    if (state.format === 'DD') {
+      const [intPart, decPart] = absValue.toFixed(5).split('.');
+      return {
+        html:
+          `<span class="coord-group">` +
+          `<span class="coord-int">${intPart}</span>` +
+          `<span class="coord-dec">.${decPart}</span>` +
+          `<span class="coord-unit">°</span>` +
+          `</span>` +
+          `<span class="direction">${direction}</span>`,
+      };
+    }
+
+    // DMS: Grad, Minuten, Sekunden
+    const degrees = Math.floor(absValue);
+    const minutesFloat = (absValue - degrees) * 60;
+    const minutes = Math.floor(minutesFloat);
+    const seconds = (minutesFloat - minutes) * 60;
+
+    // Fuehrende Nullen: Minuten zweistellig, Sekunden zweistellig mit einer Dezimalstelle
+    const minStr = String(minutes).padStart(2, '0');
+    const secStr = seconds.toFixed(1).padStart(4, '0');
+
+    return {
+      html:
+        `<span class="coord-group">` +
+        `<span class="coord-int">${degrees}</span>` +
+        `<span class="coord-unit">°</span>` +
+        `</span>` +
+        `<span class="coord-group">` +
+        `<span class="coord-min">${minStr}</span>` +
+        `<span class="coord-unit">′</span>` +
+        `</span>` +
+        `<span class="coord-group">` +
+        `<span class="coord-sec">${secStr}</span>` +
+        `<span class="coord-unit">″</span>` +
+        `</span>` +
+        `<span class="direction">${direction}</span>`,
+    };
   }
 
   // ---------------------------------------------------------------------------
