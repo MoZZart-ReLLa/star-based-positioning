@@ -269,14 +269,7 @@
       },
     });
 
-    const calibrationButton = createCalibrationButton();
-
-    const toolbarLeft = document.createElement('div');
-    toolbarLeft.className = 'toolbar-left';
-    toolbarLeft.appendChild(modeDropdown);
-    toolbarLeft.appendChild(calibrationButton);
-
-    toolbar.appendChild(toolbarLeft);
+    toolbar.appendChild(modeDropdown);
     toolbar.appendChild(formatDropdown);
 
     // --- Koordinatenanzeige ---
@@ -303,6 +296,12 @@
     card.appendChild(toolbar);
     card.appendChild(display);
     app.appendChild(card);
+
+    // Kalibrierungsknopf unterhalb der Koordinatenkarte
+    const calibRow = document.createElement('div');
+    calibRow.className = 'calibration-row';
+    calibRow.appendChild(createCalibrationButton());
+    app.appendChild(calibRow);
 
     // Initiale Anzeige
     updateCoordDisplay();

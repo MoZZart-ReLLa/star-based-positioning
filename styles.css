@@ -240,10 +240,10 @@ body {
 
 /* --- Gyroskop-Kalibrierung --- */
 
-.toolbar-left {
+.calibration-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  justify-content: center;
+  margin-top: 14px;
 }
 
 .calibration-btn {
