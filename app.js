@@ -322,6 +322,30 @@
       '</svg>';
   }
 
+  function getLastCalibration() {
+    try {
+      const raw = getCookie('gyroCal');
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function updateLastCalibration() {
+    const el = document.getElementById('calib-last-value');
+    if (!el) return;
+    const data = getLastCalibration();
+    if (data && data.timestamp) {
+      el.textContent = new Date(data.timestamp).toLocaleString('de-DE', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit',
+      });
+    } else {
+      el.textContent = '\u2013';
+    }
+  }
+
   function createCalibrationButton() {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -336,6 +360,7 @@
       document.cookie = 'gyroCal=;path=/;max-age=0';
       state.gyroCalibrated = false;
       btn.classList.remove('calibrated');
+      updateLastCalibration();
       startCalibration();
     });
     return btn;
@@ -492,6 +517,7 @@
     const uz = norm(sub(uzTemp, scale(uy, dot(uzTemp, uy))));
 
     const result = {
+      timestamp: Date.now(),
       g: round6(g),
       axes: [
         [round6(ux.x), round6(ux.y), round6(ux.z)],
@@ -506,6 +532,7 @@
     state.gyroCalibrated = true;
     const btn = document.querySelector('.calibration-btn');
     if (btn) btn.classList.add('calibrated');
+    updateLastCalibration();
 
     CAL_STATE.index = 0;
     CAL_STATE.measurements = {};
@@ -526,6 +553,7 @@
       state.gyroCalibrated = false;
       const btn = document.querySelector('.calibration-btn');
       if (btn) btn.classList.remove('calibrated');
+      updateLastCalibration();
       startCalibration();
     });
   }
@@ -744,7 +772,15 @@
     const calibRow = document.createElement('div');
     calibRow.className = 'calibration-row';
     calibRow.appendChild(createCalibrationButton());
+
+    const lastCalib = document.createElement('div');
+    lastCalib.className = 'calib-last';
+    lastCalib.innerHTML =
+      '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
+      '<span class="calib-last-value" id="calib-last-value"></span>';
+    calibRow.appendChild(lastCalib);
     app.appendChild(calibRow);
+    updateLastCalibration();
 
     // Initiale Anzeige
     updateCoordDisplay();

@@ -242,8 +242,27 @@ body {
 
 .calibration-row {
   display: flex;
-  justify-content: center;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
   margin-top: 14px;
+}
+
+.calib-last {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calib-last-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.calib-last-value {
+  font-size: 13px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .calibration-btn {
