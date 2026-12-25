@@ -34,11 +34,10 @@
   const savedLatMode = getCookie('latMode');
   const savedFormat = getCookie('format');
 
-  // Nur Kalibrierungen im aktuellen Format (Offset + Messmatrix + g) gelten
-  // als gueltig. Aeltere Formate (orthonormale Basis ohne Offset) sind mit
-  // dem neuen Ausgleich nicht kompatibel und werden beim Laden verworfen.
+  // Nur Kalibrierungen im aktuellen Format (3x3-Matrix + 3x1-Vektor)
+  // gelten als gueltig. Aeltere Formate werden beim Laden verworfen.
   const savedCal = getLastCalibration();
-  const hasValidCal = !!(savedCal && savedCal.offset && savedCal.axes && savedCal.g);
+  const hasValidCal = !!(savedCal && savedCal.matrix && savedCal.vector);
   if (getCookie('gyroCal') && !hasValidCal) {
     document.cookie = 'gyroCal=;path=/;max-age=0';
   }
@@ -56,7 +55,7 @@
   // Der eigentliche Ausgleich liegt in computeCalibration(measurements)
   // (eigene Implementierung, derzeit leer). Dessen Ergebnis wird im Cookie
   // gespeichert; applyCalibration() wendet es auf Rohwerte an:
-  // korrigiert = M^-1 * (roh - offset).
+  // korrigiert = matrix * roh + vector.
   // ---------------------------------------------------------------------------
 
   // Symbol: drei Pfeile um die (nicht dargestellten) Drehachsen
@@ -481,16 +480,16 @@
   //
   // Erwartete Rueckgabe (Vertrag fuer Speicherung, Anzeige, applyCalibration):
   //   {
-  //     g:          number,                    // mittlere Erdbeschleunigung (m/s²)
-  //     offset:     [ox, oy, oz],              // Nullpunktfehler (m/s²)
-  //     axes:       [ax, ay, az],              // je [x, y, z]: Spalten der
-  //                                           // Kalibriermatrix M
-  //     amplitudes: { x, y, z },               // Laengen der Achsenvektoren
-  //     angles:     { xy, xz, yz },            // Achsenwinkel in Grad
+  //     matrix: [[a11, a12, a13],
+  //              [a21, a22, a23],
+  //              [a31, a32, a33]],   // 3x3-Matrix, zeilenweise
+  //     vector: [t1, t2, t3],        // 3x1-Vektor
   //   }
-  //   applyCalibration() rechnet korrigiert = M^-1 * (roh - offset) und
-  //   erwartet, dass der Schwerkraftsvektor damit in jeder Orientierung
-  //   naeherungsweise die Laenge 1 (in Einheiten von g) besitzt.
+  //   Zusammen beschreiben sie die affine Transformation
+  //     korrigiert = matrix * roh + vector
+  //   applyCalibration() wendet genau diese an und erwartet, dass der
+  //   Schwerkraftsvektor damit in jeder Orientierung naeherungsweise die
+  //   Laenge 1 (in Einheiten von g) besitzt.
   //   timestamp wird von finishCalibration() ergaenzt.
   //   Rueckgabe null/undefined bricht die Kalibrierung mit Hinweis ab.
   // ---------------------------------------------------------------------------
@@ -573,68 +572,39 @@
     const body = document.getElementById('calib-body');
     if (!body) return;
 
-    // Gemessene Amplituden je Achse mit Abweichung vom Mittel g
-    let ampHtml = '';
-    ['x', 'y', 'z'].forEach((k) => {
-      const amp = result.amplitudes[k];
-      const dev = (amp - result.g) / result.g * 100;
-      ampHtml += '<div class="calib-axis">Achse ' + k.toUpperCase() + ': ' +
-        amp.toFixed(3) + ' m/s² (' + (dev >= 0 ? '+' : '') + dev.toFixed(1) + ' %)</div>';
-    });
-
-    // Gemessene Winkel zwischen den tatsaechlichen Achsen (Ideal: 90°)
-    let angleHtml = '';
-    [['xy', 'X–Y'], ['xz', 'X–Z'], ['yz', 'Y–Z']].forEach((p) => {
-      const a = result.angles[p[0]];
-      const dev = a - 90;
-      angleHtml += '<div class="calib-axis">Winkel ' + p[1] + ': ' +
-        a.toFixed(1) + '° (' + (dev >= 0 ? '+' : '') + dev.toFixed(1) + '°)</div>';
+    // Transformationsmatrix (3x3, zeilenweise) und Translationsvektor (3x1)
+    let matrixHtml = '';
+    result.matrix.forEach((row) => {
+      matrixHtml += '<div class="calib-axis">[' + row.join(', ') + ']</div>';
     });
 
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
-      '<div class="calib-g">Erdbeschleunigung: ' + result.g + ' m/s²</div>' +
-      '<div class="calib-axis">Offset: [' + result.offset.join(', ') + '] m/s²</div>' +
-      ampHtml +
-      angleHtml +
+      '<div class="calib-g">Matrix (3×3):</div>' +
+      matrixHtml +
+      '<div class="calib-g">Vektor (3×1):</div>' +
+      '<div class="calib-axis">[' + result.vector.join(', ') + ']</div>' +
+      '<div class="calib-axis">korrigiert = matrix · roh + vector</div>' +
       '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
     document.getElementById('calib-done').addEventListener('click', closeCalibrationModal);
   }
 
   // Wendet die gespeicherte Kalibrierung auf einen Rohmesswert an:
-  // korrigiert = M^-1 * (roh - offset), mit M = [mx | my | mz] aus den
-  // gespeicherten Achsen (Spalten, nicht orthogonalisiert).
-  // Der korrigierte Schwerkraftsvektor besitzt dann in jeder Orientierung
-  // naeherungsweise die Laenge 1 (in Einheiten von g).
-  // Gibt null zurueck, wenn keine gueltige Kalibrierung vorliegt.
+  // korrigiert = matrix * roh + vector (affine Transformation, matrix
+  // zeilenweise). Der korrigierte Schwerkraftsvektor soll damit in jeder
+  // Orientierung naeherungsweise die Laenge 1 (in Einheiten von g)
+  // besitzen. Gibt null zurueck, wenn keine gueltige Kalibrierung
+  // vorliegt.
   function applyCalibration(raw) {
     const cal = getLastCalibration();
-    if (!cal || !cal.offset || !cal.axes || cal.axes.length !== 3) return null;
-    const c1 = { x: cal.axes[0][0], y: cal.axes[0][1], z: cal.axes[0][2] };
-    const c2 = { x: cal.axes[1][0], y: cal.axes[1][1], z: cal.axes[1][2] };
-    const c3 = { x: cal.axes[2][0], y: cal.axes[2][1], z: cal.axes[2][2] };
-    function cross(a, b) {
-      return {
-        x: a.y * b.z - a.z * b.y,
-        y: a.z * b.x - a.x * b.z,
-        z: a.x * b.y - a.y * b.x,
-      };
+    if (!cal || !cal.matrix || !cal.vector ||
+        cal.matrix.length !== 3 || cal.vector.length !== 3) return null;
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      const row = cal.matrix[i];
+      out.push(row[0] * raw.x + row[1] * raw.y + row[2] * raw.z + cal.vector[i]);
     }
-    function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-    // Zeilen von M^-1 sind (c2 x c3)/det, (c3 x c1)/det, (c1 x c2)/det
-    const r1 = cross(c2, c3);
-    const det = dot(c1, r1);
-    if (Math.abs(det) < 1e-9) return null;
-    const v = {
-      x: raw.x - cal.offset[0],
-      y: raw.y - cal.offset[1],
-      z: raw.z - cal.offset[2],
-    };
-    return {
-      x: dot(r1, v) / det,
-      y: dot(cross(c3, c1), v) / det,
-      z: dot(cross(c1, c2), v) / det,
-    };
+    return { x: out[0], y: out[1], z: out[2] };
   }
 
   // ---------------------------------------------------------------------------
