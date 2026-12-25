@@ -5,14 +5,6 @@
   // State
   // ---------------------------------------------------------------------------
 
-  const state = {
-    latitude: 52.5200,   // Beispiel: Berlin
-    longitude: 13.4050,
-    latMode: 'geodaetisch',
-    format: 'DD',        // 'DD' oder 'DMS'
-    gyroCalibrated: false,
-  };
-
   const LAT_MODES = [
     { id: 'geodaetisch', label: 'geodätisch' },
     { id: 'astronomisch', label: 'astronomisch' },
@@ -24,6 +16,31 @@
     { id: 'DD', label: 'DD' },
     { id: 'DMS', label: 'DMS' },
   ];
+
+  // ---------------------------------------------------------------------------
+  // Cookies: letzte Einstellungen der Dropdowns speichern
+  // ---------------------------------------------------------------------------
+
+  function getCookie(name) {
+    const match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
+  function setCookie(name, value) {
+    document.cookie = name + '=' + encodeURIComponent(value) +
+      ';path=/;max-age=31536000;samesite=lax';
+  }
+
+  const savedLatMode = getCookie('latMode');
+  const savedFormat = getCookie('format');
+
+  const state = {
+    latitude: 52.5200,   // Beispiel: Berlin
+    longitude: 13.4050,
+    latMode: (LAT_MODES.some((m) => m.id === savedLatMode)) ? savedLatMode : 'geodaetisch',
+    format: (FORMATS.some((f) => f.id === savedFormat)) ? savedFormat : 'DD',
+    gyroCalibrated: false,
+  };
 
   // ---------------------------------------------------------------------------
   // Gyroskop-Kalibrierung
@@ -251,6 +268,7 @@
       alignRight: false,
       onChange: (value) => {
         state.latMode = value;
+        setCookie('latMode', value);
         updateDropdownLabel(modeDropdown, LAT_MODES, value);
         updateCoordDisplay();
       },
@@ -263,6 +281,7 @@
       alignRight: true,
       onChange: (value) => {
         state.format = value;
+        setCookie('format', value);
         updateDropdownLabel(formatDropdown, FORMATS, value);
         updateDropdownActive(formatDropdown, value);
         updateCoordDisplay();
