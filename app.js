@@ -77,12 +77,29 @@
 
   const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null, stableSince: null };
 
+  // Gemeinsamer AudioContext. Wird bereits im Knopf-Klick (Nutzer Geste)
+  // erzeugt, damit der Browser die automaticke Tonwiedergabe erlaubt.
+  let CAL_AUDIO_CTX = null;
+
+  function ensureAudioContext() {
+    try {
+      if (!CAL_AUDIO_CTX) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        CAL_AUDIO_CTX = new Ctx();
+      }
+      if (CAL_AUDIO_CTX.state === 'suspended') CAL_AUDIO_CTX.resume();
+      return CAL_AUDIO_CTX;
+    } catch (e) {
+      return null;
+    }
+  }
+
   // Kurzer Signalton: zeigt an, dass weiter gedreht werden soll
   function calibrationBeep() {
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
     try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      const ctx = new Ctx();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
@@ -94,7 +111,6 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.2);
       osc.start();
       osc.stop(ctx.currentTime + 0.25);
-      osc.onended = function () { ctx.close(); };
     } catch (e) { /* Ton nicht verfügbar */ }
   }
 
@@ -255,6 +271,8 @@
     btn.title = 'Kalibrierung des Gyroskops';
     btn.innerHTML = CALIBRATION_ICON;
     btn.addEventListener('click', () => {
+      // AudioContext in der Nutzer Geste freischalten (Autoplay-Richtlinie)
+      ensureAudioContext();
       // Bei erneutem Klick: alte kalibrierte Werte löschen und neu starten
       document.cookie = 'gyroCal=;path=/;max-age=0';
       state.gyroCalibrated = false;
@@ -440,6 +458,7 @@
       '<p class="calib-msg" style="font-size:14px">' + text + '</p>' +
       '<button type="button" class="calib-action primary" id="calib-retry">Kalibrierung neu starten</button>';
     document.getElementById('calib-retry').addEventListener('click', () => {
+      ensureAudioContext();
       document.cookie = 'gyroCal=;path=/;max-age=0';
       state.gyroCalibrated = false;
       const btn = document.querySelector('.calibration-btn');
