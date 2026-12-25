@@ -64,13 +64,15 @@
       '</g>' +
     '</svg>';
 
+  // Die ersten drei Lagen dienen als Referenz. Die Achsenzuordnung erfolgt
+  // aus den gemessenen Werten (dominante Achse + Vorzeichen), nicht starr vorgeben.
   const CAL_SIDES = [
     { id: '+Z', label: 'Display nach oben', hint: 'Lege das Handy mit dem Display nach oben hin (Rückseite auf der Unterlage).' },
+    { id: '-Y', label: 'Stehend', hint: 'Stelle das Handy aufrecht hin, auf der Unterseite.' },
+    { id: '+X', label: 'Rechte Seite', hint: 'Lege das Handy mit der rechten Seite nach unten hin.' },
     { id: '-Z', label: 'Display nach unten', hint: 'Lege das Handy mit dem Display nach unten hin.' },
-    { id: '+X', label: 'rechte Seite nach unten', hint: 'Lege das Handy mit der rechten Seite nach unten hin.' },
-    { id: '-X', label: 'linke Seite nach unten', hint: 'Lege das Handy mit der linken Seite nach unten hin.' },
-    { id: '+Y', label: 'Oberseite nach unten', hint: 'Lege das Handy mit der Oberseite nach unten hin.' },
-    { id: '-Y', label: 'Unterseite nach unten', hint: 'Lege das Handy mit der Unterseite nach unten hin.' },
+    { id: '-X', label: 'Linke Seite', hint: 'Lege das Handy mit der linken Seite nach unten hin.' },
+    { id: '+Y', label: 'Stehend umgekehrt', hint: 'Stelle das Handy aufrecht hin, auf der Oberseite.' },
   ];
 
   const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null, stableSince: null };
@@ -155,15 +157,9 @@
       return { ready: false, text: 'Handy nicht auf einer Seite liegend (achsenfremd).' };
     }
 
-    // Erwartete Achse und Vorzeichen aus der vorgesehenen Seite
-    const side = CAL_SIDES[CAL_STATE.index];
-    const expectedAxis = side.id[1];
-    const expectedSign = side.id[0];
-    if (dominant.axis !== expectedAxis || (dominant.value > 0 ? '+' : '-') !== expectedSign) {
-      return { ready: false, text: 'Falsche Seite. ' + side.hint };
-    }
-
-    return { ready: true, text: 'Position stimmt, Handy ruht. Messwert aufnehmen.' };
+    // Referenz: dominante Achse und Vorzeichen werden aus den Messwerten
+    // ermittelt (siehe finishCalibration), keine starre Vorgabe.
+    return { ready: true, text: 'Position stimmt, Handy ruht. Messwert wird automatisch aufgenommen.' };
   }
 
   const STABLE_HOLD_MS = 1500;
@@ -372,9 +368,32 @@
     function norm(a) { return scale(a, 1 / len(a)); }
     function round6(v) { return Math.round(v * 1e6) / 1e6; }
 
+    // Dominante Achse + Vorzeichen jeder Messung als Referenz auswerten
+    const byKey = {};
+    Object.keys(CAL_STATE.measurements).forEach((stepId) => {
+      const v = CAL_STATE.measurements[stepId];
+      const comps = [
+        { axis: 'X', value: v.x },
+        { axis: 'Y', value: v.y },
+        { axis: 'Z', value: v.z },
+      ];
+      comps.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+      const dom = comps[0];
+      const key = (dom.value > 0 ? '+' : '-') + dom.axis;
+      byKey[key] = v;
+    });
+
+    const required = ['+X', '-X', '+Y', '-Y', '+Z', '-Z'];
+    const missing = required.filter((k) => !byKey[k]);
+    if (missing.length > 0) {
+      renderCalibrationError('Die sechs Achsenrichtungen konnte nicht eindeutig zugeordnet werden (' +
+        missing.join(', ') + ' fehlt). Bitte Kalibrierung neu starten und die sechs Lagen deutlich ablegen.');
+      return;
+    }
+
     function axis(k) {
-      const ap = CAL_STATE.measurements['+' + k];
-      const am = CAL_STATE.measurements['-' + k];
+      const ap = byKey['+' + k];
+      const am = byKey['-' + k];
       return { x: (ap.x - am.x) / 2, y: (ap.y - am.y) / 2, z: (ap.z - am.z) / 2 };
     }
 
@@ -412,6 +431,21 @@
     window.removeEventListener('devicemotion', onDeviceMotion);
     stopCalibrationMonitor();
     renderCalibrationResult(result);
+  }
+
+  function renderCalibrationError(text) {
+    const body = document.getElementById('calib-body');
+    if (!body) return;
+    body.innerHTML =
+      '<p class="calib-msg" style="font-size:14px">' + text + '</p>' +
+      '<button type="button" class="calib-action primary" id="calib-retry">Kalibrierung neu starten</button>';
+    document.getElementById('calib-retry').addEventListener('click', () => {
+      document.cookie = 'gyroCal=;path=/;max-age=0';
+      state.gyroCalibrated = false;
+      const btn = document.querySelector('.calibration-btn');
+      if (btn) btn.classList.remove('calibrated');
+      startCalibration();
+    });
   }
 
   function renderCalibrationResult(result) {
