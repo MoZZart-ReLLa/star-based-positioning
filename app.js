@@ -34,17 +34,29 @@
   const savedLatMode = getCookie('latMode');
   const savedFormat = getCookie('format');
 
+  // Nur Kalibrierungen im aktuellen Format (Offset + Messmatrix + g) gelten
+  // als gueltig. Aeltere Formate (orthonormale Basis ohne Offset) sind mit
+  // dem neuen Ausgleich nicht kompatibel und werden beim Laden verworfen.
+  const savedCal = getLastCalibration();
+  const hasValidCal = !!(savedCal && savedCal.offset && savedCal.axes && savedCal.g);
+  if (getCookie('gyroCal') && !hasValidCal) {
+    document.cookie = 'gyroCal=;path=/;max-age=0';
+  }
+
   const state = {
     latitude: 52.5200,   // Beispiel: Berlin
     longitude: 13.4050,
     latMode: (LAT_MODES.some((m) => m.id === savedLatMode)) ? savedLatMode : 'geodaetisch',
     format: (FORMATS.some((f) => f.id === savedFormat)) ? savedFormat : 'DD',
-    gyroCalibrated: !!getCookie('gyroCal'),
+    gyroCalibrated: hasValidCal,
   };
 
   // ---------------------------------------------------------------------------
-  // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren,
-  // Kleinste-Quadrate-Ausgleich, Speicherung als kartesische Vektoren im Cookie
+  // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren.
+  // Misst Offset, tatsaechliche Achsenrichtungen und Amplituden und
+  // speichert die Kalibriermatrix M = S * g im Cookie. Anwendung ueber
+  // applyCalibration(): korrigiert = M^-1 * (roh - offset), so dass der
+  // Schwerkraftsvektor in jeder Orientierung naeherungsweise Laenge 1 hat.
   // ---------------------------------------------------------------------------
 
   // Symbol: drei Pfeile um die (nicht dargestellten) Drehachsen
@@ -457,10 +469,7 @@
   // danach Stärke der Erdbeschleunigung und orthonormalisierte Achsen.
   function finishCalibration() {
     function len(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
-    function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
     function scale(a, s) { return { x: a.x * s, y: a.y * s, z: a.z * s }; }
-    function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
-    function norm(a) { return scale(a, 1 / len(a)); }
     function round6(v) { return Math.round(v * 1e6) / 1e6; }
 
     // Gegenrichtungs-Pruefung: Die letzten drei Messwerte muessen die
@@ -505,23 +514,43 @@
     const my = axis('Y');
     const mz = axis('Z');
 
-    // Stärke der Erdbeschleunigung (Mittel über die drei Achsen)
-    const g = (len(mx) + len(my) + len(mz)) / 3;
+    // Offset (Nullpunktfehler) b: Mittelwert aller sechs Messungen.
+    // Die wahren Schwerkraftsvektoren der sechs Lagen summieren sich zu
+    // null, daher bleibt im Mittel nur der Offset uebrig.
+    const all = Object.keys(CAL_STATE.measurements).map((k) => CAL_STATE.measurements[k]);
+    const sum = all.reduce(
+      (acc, v) => ({ x: acc.x + v.x, y: acc.y + v.y, z: acc.z + v.z }),
+      { x: 0, y: 0, z: 0 }
+    );
+    const offset = scale(sum, 1 / all.length);
 
-    // Ausgeglichene kartesische Vektoren (Gram-Schmidt-Orthonormalisierung)
-    const ux = norm(mx);
-    const uy = norm(sub(my, scale(ux, dot(my, ux))));
-    const uzTemp = sub(mz, scale(ux, dot(mz, ux)));
-    const uz = norm(sub(uzTemp, scale(uy, dot(uzTemp, uy))));
+    // Die Achsenvektoren m_k sind die Spalten der Kalibriermatrix M = S * g.
+    // Sie werden NICHT orthogonalisiert: Richtung und Laenge jeder Spalte
+    // messen die tatsaechliche Achsenfehlstellung bzw. Amplitudenabweichung.
+    // Anwendung: korrigiert = M^-1 * (roh - offset). Dann besitzt der
+    // Schwerkraftsvektor in jeder Orientierung naeherungsweise Laenge 1
+    // (in Einheiten von g). Siehe applyCalibration().
+    const g = (len(mx) + len(my) + len(mz)) / 3;
 
     const result = {
       timestamp: Date.now(),
       g: round6(g),
+      offset: [round6(offset.x), round6(offset.y), round6(offset.z)],
       axes: [
-        [round6(ux.x), round6(ux.y), round6(ux.z)],
-        [round6(uy.x), round6(uy.y), round6(uy.z)],
-        [round6(uz.x), round6(uz.y), round6(uz.z)],
+        [round6(mx.x), round6(mx.y), round6(mx.z)],
+        [round6(my.x), round6(my.y), round6(my.z)],
+        [round6(mz.x), round6(mz.y), round6(mz.z)],
       ],
+      amplitudes: {
+        x: round6(len(mx)),
+        y: round6(len(my)),
+        z: round6(len(mz)),
+      },
+      angles: {
+        xy: round6(angleDeg(mx, my)),
+        xz: round6(angleDeg(mx, mz)),
+        yz: round6(angleDeg(my, mz)),
+      },
     };
 
     document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify(result)) +
@@ -555,17 +584,69 @@
   function renderCalibrationResult(result) {
     const body = document.getElementById('calib-body');
     if (!body) return;
-    let axesHtml = '';
-    result.axes.forEach((a, i) => {
-      axesHtml += '<div class="calib-axis">Achse ' + (i + 1) + ': [' +
-        a.join(', ') + ']</div>';
+
+    // Gemessene Amplituden je Achse mit Abweichung vom Mittel g
+    let ampHtml = '';
+    ['x', 'y', 'z'].forEach((k) => {
+      const amp = result.amplitudes[k];
+      const dev = (amp - result.g) / result.g * 100;
+      ampHtml += '<div class="calib-axis">Achse ' + k.toUpperCase() + ': ' +
+        amp.toFixed(3) + ' m/s² (' + (dev >= 0 ? '+' : '') + dev.toFixed(1) + ' %)</div>';
     });
+
+    // Gemessene Winkel zwischen den tatsaechlichen Achsen (Ideal: 90°)
+    let angleHtml = '';
+    [['xy', 'X–Y'], ['xz', 'X–Z'], ['yz', 'Y–Z']].forEach((p) => {
+      const a = result.angles[p[0]];
+      const dev = a - 90;
+      angleHtml += '<div class="calib-axis">Winkel ' + p[1] + ': ' +
+        a.toFixed(1) + '° (' + (dev >= 0 ? '+' : '') + dev.toFixed(1) + '°)</div>';
+    });
+
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
       '<div class="calib-g">Erdbeschleunigung: ' + result.g + ' m/s²</div>' +
-      axesHtml +
+      '<div class="calib-axis">Offset: [' + result.offset.join(', ') + '] m/s²</div>' +
+      ampHtml +
+      angleHtml +
       '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
     document.getElementById('calib-done').addEventListener('click', closeCalibrationModal);
+  }
+
+  // Wendet die gespeicherte Kalibrierung auf einen Rohmesswert an:
+  // korrigiert = M^-1 * (roh - offset), mit M = [mx | my | mz] aus den
+  // gespeicherten Achsen (Spalten, nicht orthogonalisiert).
+  // Der korrigierte Schwerkraftsvektor besitzt dann in jeder Orientierung
+  // naeherungsweise die Laenge 1 (in Einheiten von g).
+  // Gibt null zurueck, wenn keine gueltige Kalibrierung vorliegt.
+  function applyCalibration(raw) {
+    const cal = getLastCalibration();
+    if (!cal || !cal.offset || !cal.axes || cal.axes.length !== 3) return null;
+    const c1 = { x: cal.axes[0][0], y: cal.axes[0][1], z: cal.axes[0][2] };
+    const c2 = { x: cal.axes[1][0], y: cal.axes[1][1], z: cal.axes[1][2] };
+    const c3 = { x: cal.axes[2][0], y: cal.axes[2][1], z: cal.axes[2][2] };
+    function cross(a, b) {
+      return {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x,
+      };
+    }
+    function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    // Zeilen von M^-1 sind (c2 x c3)/det, (c3 x c1)/det, (c1 x c2)/det
+    const r1 = cross(c2, c3);
+    const det = dot(c1, r1);
+    if (Math.abs(det) < 1e-9) return null;
+    const v = {
+      x: raw.x - cal.offset[0],
+      y: raw.y - cal.offset[1],
+      z: raw.z - cal.offset[2],
+    };
+    return {
+      x: dot(r1, v) / det,
+      y: dot(cross(c3, c1), v) / det,
+      z: dot(cross(c1, c2), v) / det,
+    };
   }
 
   // ---------------------------------------------------------------------------
