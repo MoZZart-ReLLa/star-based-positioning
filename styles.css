@@ -337,3 +337,77 @@ body {
 .modal-body {
   min-height: 120px;
 }
+
+/* --- Kalibrierungsroutine --- */
+
+.calib-step {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.calib-picto {
+  display: block;
+  width: 110px;
+  height: 110px;
+  margin: 0 auto 10px;
+}
+
+.calib-hint {
+  font-size: 14px;
+  color: var(--text-primary);
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.calib-action {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  margin-top: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.calib-action.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.calib-action.primary:hover {
+  background: var(--accent-hover);
+}
+
+.calib-msg {
+  font-size: 13px;
+  color: #dc2626;
+  text-align: center;
+  margin-top: 8px;
+  min-height: 1em;
+}
+
+.calib-g {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.calib-axis {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

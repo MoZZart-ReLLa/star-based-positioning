@@ -43,7 +43,8 @@
   };
 
   // ---------------------------------------------------------------------------
-  // Gyroskop-Kalibrierung
+  // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren,
+  // Kleinste-Quadrate-Ausgleich, Speicherung als kartesische Vektoren im Cookie
   // ---------------------------------------------------------------------------
 
   // Symbol: drei Pfeile um die (nicht dargestellten) Drehachsen
@@ -63,6 +64,71 @@
       '</g>' +
     '</svg>';
 
+  const CAL_SIDES = [
+    { id: '+Z', label: 'Display' },
+    { id: '-Z', label: 'Rückseite' },
+    { id: '+X', label: 'rechte Seite' },
+    { id: '-X', label: 'linke Seite' },
+    { id: '+Y', label: 'Oberseite' },
+    { id: '-Y', label: 'Unterseite' },
+  ];
+
+  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null };
+
+  // Kurzer Signalton: zeigt an, dass weiter gedreht werden soll
+  function calibrationBeep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.2);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.25);
+      osc.onended = function () { ctx.close(); };
+    } catch (e) { /* Ton nicht verfügbar */ }
+  }
+
+  function onDeviceMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (a && typeof a.x === 'number' && typeof a.y === 'number' && typeof a.z === 'number') {
+      CAL_STATE.lastMotion = { x: a.x, y: a.y, z: a.z, t: Date.now() };
+    }
+  }
+
+  function requestSensorPermission() {
+    if (typeof DeviceMotionEvent !== 'undefined' &&
+        typeof DeviceMotionEvent.requestPermission === 'function') {
+      DeviceMotionEvent.requestPermission().then(function (res) {
+        if (res === 'granted') window.addEventListener('devicemotion', onDeviceMotion);
+      }).catch(function () {});
+    }
+  }
+
+  // Piktogramm: Handy mit markierter Seite, die nach unten gelegt werden soll
+  function pictogramSvg(sideId) {
+    let highlight = '';
+    if (sideId === '+Z') highlight = '<rect x="37" y="17" width="46" height="86" rx="6" fill="#175cd3"/>';
+    else if (sideId === '-Z') highlight = '<rect x="37" y="17" width="46" height="86" rx="6" fill="#9ca3af"/>';
+    else if (sideId === '+X') highlight = '<rect x="80" y="17" width="6" height="86" fill="#dc2626"/>';
+    else if (sideId === '-X') highlight = '<rect x="34" y="17" width="6" height="86" fill="#dc2626"/>';
+    else if (sideId === '+Y') highlight = '<rect x="37" y="17" width="46" height="6" fill="#dc2626"/>';
+    else if (sideId === '-Y') highlight = '<rect x="37" y="97" width="46" height="6" fill="#dc2626"/>';
+    return '<svg class="calib-picto" viewBox="0 0 120 120" role="img" aria-label="Seite: ' +
+      sideId + '">' +
+      '<rect x="35" y="15" width="50" height="90" rx="8" fill="#f3f6fb" stroke="#1a2332" stroke-width="2"/>' +
+      highlight +
+      '<circle cx="60" cy="98" r="2.5" fill="#1a2332"/>' +
+      '</svg>';
+  }
+
   function createCalibrationButton() {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -71,15 +137,23 @@
     btn.title = 'Kalibrierung des Gyroskops';
     btn.innerHTML = CALIBRATION_ICON;
     btn.addEventListener('click', () => {
-      openCalibrationModal();
-      // Platzhalter bis die echte Kalibrierroutine implementiert ist:
-      // das Öffnen des Fensters markiert die Kalibrierung als durchgeführt.
-      if (!state.gyroCalibrated) {
-        state.gyroCalibrated = true;
-        btn.classList.add('calibrated');
-      }
+      // Bei erneutem Klick: alte kalibrierte Werte löschen und neu starten
+      document.cookie = 'gyroCal=;path=/;max-age=0';
+      state.gyroCalibrated = false;
+      btn.classList.remove('calibrated');
+      startCalibration();
     });
     return btn;
+  }
+
+  function startCalibration() {
+    CAL_STATE.index = 0;
+    CAL_STATE.measurements = {};
+    CAL_STATE.lastMotion = null;
+    window.removeEventListener('devicemotion', onDeviceMotion);
+    window.addEventListener('devicemotion', onDeviceMotion);
+    openCalibrationModal();
+    renderCalibrationStep();
   }
 
   function openCalibrationModal() {
@@ -102,7 +176,7 @@
         '<h2 class="modal-title">Kalibrierung</h2>' +
         '<button type="button" class="modal-close" aria-label="Schließen">&times;</button>' +
       '</div>' +
-      '<div class="modal-body"></div>';
+      '<div class="modal-body" id="calib-body"></div>';
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
@@ -116,64 +190,120 @@
     const existing = document.getElementById('calibration-modal');
     if (existing) existing.remove();
     document.removeEventListener('keydown', onCalibrationEsc);
+    window.removeEventListener('devicemotion', onDeviceMotion);
   }
 
   function onCalibrationEsc(e) {
     if (e.key === 'Escape') closeCalibrationModal();
   }
 
-  // ---------------------------------------------------------------------------
-  // Koordinaten formatieren
-  // ---------------------------------------------------------------------------
+  function renderCalibrationStep() {
+    const body = document.getElementById('calib-body');
+    if (!body) return;
+    const side = CAL_SIDES[CAL_STATE.index];
+    const needsPermission = typeof DeviceMotionEvent !== 'undefined' &&
+      typeof DeviceMotionEvent.requestPermission === 'function';
 
-  function formatCoordinate(value, isLatitude) {
-    const absValue = Math.abs(value);
-    let direction;
-    if (isLatitude) {
-      direction = value >= 0 ? 'N' : 'S';
+    body.innerHTML =
+      '<div class="calib-step">Messwert ' + (CAL_STATE.index + 1) + ' von 6</div>' +
+      pictogramSvg(side.id) +
+      '<p class="calib-hint">Lege das Handy mit der Seite <strong>' + side.label +
+      '</strong> nach unten, dann ruhig hinlegen.</p>' +
+      (needsPermission
+        ? '<button type="button" class="calib-action" id="calib-permission">Sensorzugriff erlauben</button>'
+        : '') +
+      '<button type="button" class="calib-action primary" id="calib-measure">Messwert aufnehmen</button>' +
+      '<p class="calib-msg" id="calib-msg"></p>';
+
+    const permBtn = document.getElementById('calib-permission');
+    if (permBtn) permBtn.addEventListener('click', requestSensorPermission);
+    document.getElementById('calib-measure').addEventListener('click', takeMeasurement);
+  }
+
+  function takeMeasurement() {
+    const msg = document.getElementById('calib-msg');
+    const m = CAL_STATE.lastMotion;
+    if (!m || (Date.now() - m.t) > 2000) {
+      if (msg) msg.textContent = 'Keine aktuellen Sensordaten. Sensorzugriff erlauben und Handy bewegen.';
+      return;
+    }
+    const side = CAL_SIDES[CAL_STATE.index];
+    CAL_STATE.measurements[side.id] = { x: m.x, y: m.y, z: m.z };
+    calibrationBeep(); // Signalton: weiter drehen
+    CAL_STATE.index++;
+
+    if (CAL_STATE.index < CAL_SIDES.length) {
+      renderCalibrationStep();
     } else {
-      direction = value >= 0 ? 'O' : 'W';
+      finishCalibration();
+    }
+  }
+
+  // Kleinste Quadrate: für jede Achse k gilt m_k = (a(+k) - a(-k)) / 2,
+  // danach Stärke der Erdbeschleunigung und orthonormalisierte Achsen.
+  function finishCalibration() {
+    function len(v) { return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+    function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    function scale(a, s) { return { x: a.x * s, y: a.y * s, z: a.z * s }; }
+    function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+    function norm(a) { return scale(a, 1 / len(a)); }
+    function round6(v) { return Math.round(v * 1e6) / 1e6; }
+
+    function axis(k) {
+      const ap = CAL_STATE.measurements['+' + k];
+      const am = CAL_STATE.measurements['-' + k];
+      return { x: (ap.x - am.x) / 2, y: (ap.y - am.y) / 2, z: (ap.z - am.z) / 2 };
     }
 
-    if (state.format === 'DD') {
-      const [intPart, decPart] = absValue.toFixed(5).split('.');
-      return {
-        html:
-          `<span class="coord-group">` +
-          `<span class="coord-int">${intPart}</span>` +
-          `<span class="coord-dec">.${decPart}</span>` +
-          `<span class="coord-unit">°</span>` +
-          `</span>` +
-          `<span class="direction">${direction}</span>`,
-      };
-    }
+    const mx = axis('X');
+    const my = axis('Y');
+    const mz = axis('Z');
 
-    // DMS: Grad, Minuten, Sekunden
-    const degrees = Math.floor(absValue);
-    const minutesFloat = (absValue - degrees) * 60;
-    const minutes = Math.floor(minutesFloat);
-    const seconds = (minutesFloat - minutes) * 60;
+    // Stärke der Erdbeschleunigung (Mittel über die drei Achsen)
+    const g = (len(mx) + len(my) + len(mz)) / 3;
 
-    // Führende Nullen: Minuten zweistellig, Sekunden zweistellig mit einer Dezimalstelle
-    const minStr = String(minutes).padStart(2, '0');
-    const secStr = seconds.toFixed(1).padStart(4, '0');
+    // Ausgeglichene kartesische Vektoren (Gram-Schmidt-Orthonormalisierung)
+    const ux = norm(mx);
+    const uy = norm(sub(my, scale(ux, dot(my, ux))));
+    const uzTemp = sub(mz, scale(ux, dot(mz, ux)));
+    const uz = norm(sub(uzTemp, scale(uy, dot(uzTemp, uy))));
 
-    return {
-      html:
-        `<span class="coord-group">` +
-        `<span class="coord-int">${degrees}</span>` +
-        `<span class="coord-unit">°</span>` +
-        `</span>` +
-        `<span class="coord-group">` +
-        `<span class="coord-min">${minStr}</span>` +
-        `<span class="coord-unit">′</span>` +
-        `</span>` +
-        `<span class="coord-group">` +
-        `<span class="coord-sec">${secStr}</span>` +
-        `<span class="coord-unit">″</span>` +
-        `</span>` +
-        `<span class="direction">${direction}</span>`,
+    const result = {
+      g: round6(g),
+      axes: [
+        [round6(ux.x), round6(ux.y), round6(ux.z)],
+        [round6(uy.x), round6(uy.y), round6(uy.z)],
+        [round6(uz.x), round6(uz.y), round6(uz.z)],
+      ],
     };
+
+    document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify(result)) +
+      ';path=/;max-age=31536000;samesite=lax';
+
+    state.gyroCalibrated = true;
+    const btn = document.querySelector('.calibration-btn');
+    if (btn) btn.classList.add('calibrated');
+
+    CAL_STATE.index = 0;
+    CAL_STATE.measurements = {};
+    window.removeEventListener('devicemotion', onDeviceMotion);
+    renderCalibrationResult(result);
+  }
+
+  function renderCalibrationResult(result) {
+    const body = document.getElementById('calib-body');
+    if (!body) return;
+    let axesHtml = '';
+    result.axes.forEach((a, i) => {
+      axesHtml += '<div class="calib-axis">Achse ' + (i + 1) + ': [' +
+        a.join(', ') + ']</div>';
+    });
+    body.innerHTML =
+      '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
+      '<div class="calib-g">Erdbeschleunigung: ' + result.g + ' m/s²</div>' +
+      axesHtml +
+      '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
+    document.getElementById('calib-done').addEventListener('click', closeCalibrationModal);
   }
 
   // ---------------------------------------------------------------------------
