@@ -73,7 +73,7 @@
     { id: '-Y', label: 'Unterseite' },
   ];
 
-  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null };
+  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null, stableSince: null };
 
   // Kurzer Signalton: zeigt an, dass weiter gedreht werden soll
   function calibrationBeep() {
@@ -166,15 +166,29 @@
     return { ready: true, text: 'Position stimmt, Handy ruht. Messwert aufnehmen.' };
   }
 
+  const STABLE_HOLD_MS = 1500;
+
   function startCalibrationMonitor() {
     stopCalibrationMonitor();
+    CAL_STATE.stableSince = null;
     CAL_STATE.timer = setInterval(() => {
       const result = checkPosition();
       CAL_STATE.ready = result.ready;
       const status = document.getElementById('calib-status');
-      if (status) status.textContent = result.text;
-      const btn = document.getElementById('calib-measure');
-      if (btn) btn.disabled = !result.ready;
+
+      if (result.ready) {
+        if (CAL_STATE.stableSince === null) CAL_STATE.stableSince = Date.now();
+        const heldFor = Date.now() - CAL_STATE.stableSince;
+        if (status) {
+          const remaining = Math.max(0, (STABLE_HOLD_MS - heldFor) / 1000).toFixed(1);
+          status.textContent = 'Position stimmt. Automatische Messung in ' + remaining + ' s …';
+        }
+        // Lange genug ruhig und korrekt liegend: Mittelwert aufnehmen
+        if (heldFor >= STABLE_HOLD_MS) captureMeasurement();
+      } else {
+        CAL_STATE.stableSince = null;
+        if (status) status.textContent = result.text;
+      }
     }, 100);
   }
 
@@ -184,6 +198,7 @@
       CAL_STATE.timer = null;
     }
     CAL_STATE.ready = false;
+    CAL_STATE.stableSince = null;
   }
 
   // Prueft automatisch, ob Zugriff auf die Sensordaten verfuegbar ist,
@@ -316,31 +331,28 @@
       '<p class="calib-hint">Lege das Handy mit der Seite <strong>' + side.label +
       '</strong> nach unten, dann ruhig hinlegen.</p>' +
       '<p class="calib-status" id="calib-status">Prüfe Position …</p>' +
-      '<button type="button" class="calib-action primary" id="calib-measure" disabled>Messwert aufnehmen</button>' +
+      '<p class="calib-hint small">Die Messung erfolgt automatisch, sobald das Handy lange genug ruhig auf der richtigen Seite liegt.</p>' +
       '<p class="calib-msg" id="calib-msg"></p>';
 
-    const measureBtn = document.getElementById('calib-measure');
-    measureBtn.addEventListener('click', takeMeasurement);
-    measureBtn.disabled = true;
     CAL_STATE.ready = false;
     CAL_STATE.samples = [];
     startCalibrationMonitor();
   }
 
-  function takeMeasurement() {
-    const msg = document.getElementById('calib-msg');
-    if (!CAL_STATE.ready) {
-      if (msg) msg.textContent = CAL_STATE.sensorError || 'Bitte warten: Handy muss ruhig liegen und auf der vorgesehenen Seite liegen.';
-      return;
-    }
-    const m = CAL_STATE.lastMotion;
-    if (!m || (Date.now() - m.t) > 2000) {
-      if (msg) msg.textContent = 'Keine aktuellen Sensordaten. Sensorzugriff erlauben und Handy bewegen.';
-      return;
-    }
+  // Automatische Messung: Mittelwert über die stabile Messreihe (letzte 1 s)
+  function captureMeasurement() {
+    const recent = CAL_STATE.samples.filter((s) => s.t >= Date.now() - 1000);
+    if (recent.length < 5) return;
+    const sum = recent.reduce(
+      (acc, s) => ({ x: acc.x + s.x, y: acc.y + s.y, z: acc.z + s.z }),
+      { x: 0, y: 0, z: 0 }
+    );
+    const avg = { x: sum.x / recent.length, y: sum.y / recent.length, z: sum.z / recent.length };
+
     const side = CAL_SIDES[CAL_STATE.index];
-    CAL_STATE.measurements[side.id] = { x: m.x, y: m.y, z: m.z };
+    CAL_STATE.measurements[side.id] = avg;
     CAL_STATE.samples = [];
+    CAL_STATE.stableSince = null;
     calibrationBeep(); // Signalton: weiter drehen
     CAL_STATE.index++;
 
