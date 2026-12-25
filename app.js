@@ -429,7 +429,7 @@
     body.innerHTML =
       '<div class="calib-step">Messwert ' + (CAL_STATE.index + 1) + ' von 6</div>' +
       pictogramSvg(side.id) +
-      '<p class="calib-hint">' + side.hint + ' Dann ruhig hinlegen.</p>' +
+      '<p class="calib-hint">' + side.hint + '</p>' +
       '<p class="calib-status" id="calib-status">Prüfe Position …</p>' +
       '<p class="calib-hint small">Die Messung erfolgt automatisch, sobald das Handy lange genug ruhig auf der richtigen Seite liegt.</p>' +
       '<p class="calib-msg" id="calib-msg"></p>';
