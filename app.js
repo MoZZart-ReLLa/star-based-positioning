@@ -108,9 +108,9 @@
     }
   }
 
-  // Prueft, ob das Handy auf der demanded Seite liegt und ruht:
+  // Prueft, ob das Handy auf der vorgesehenen Seite liegt und ruht:
   // - Beschleunigung liegt hauptsächlich auf einer Achse (|dominant| > 90 % des Betrags)
-  // - die dominante Achse und ihr Vorzeichen passen zur demanded Seite
+  // - die dominante Achse und ihr Vorzeichen passen zur vorgesehenen Seite
   // - die Messwerte aendern sich ueber 1 Sekunde nur minimal (Stabilitaet)
   function checkPosition() {
     const m = CAL_STATE.lastMotion;
@@ -149,7 +149,7 @@
       return { ready: false, text: 'Handy nicht auf einer Seite liegend (achsenfremd).' };
     }
 
-    // Erwartete Achse und Vorzeichen aus der demanded Seite
+    // Erwartete Achse und Vorzeichen aus der vorgesehenen Seite
     const side = CAL_SIDES[CAL_STATE.index];
     const expectedAxis = side.id[1];
     const expectedSign = side.id[0];
@@ -307,7 +307,7 @@
   function takeMeasurement() {
     const msg = document.getElementById('calib-msg');
     if (!CAL_STATE.ready) {
-      if (msg) msg.textContent = 'Bitte warten: Handy muss ruhig liegen und auf der demanded Seite liegen.';
+      if (msg) msg.textContent = 'Bitte warten: Handy muss ruhig liegen und auf der vorgesehenen Seite liegen.';
       return;
     }
     const m = CAL_STATE.lastMotion;
