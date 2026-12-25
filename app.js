@@ -52,8 +52,8 @@
 
   // ---------------------------------------------------------------------------
   // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren.
-  // Der eigentliche Ausgleich liegt in computeCalibration(measurements)
-  // (eigene Implementierung, derzeit leer). Dessen Ergebnis wird im Cookie
+  // Der Ausgleich liegt in computeCalibration(measurements) (Gauß-Helmert
+  // nach dem 3-Achs-Kalibriermodell). Dessen Ergebnis wird im Cookie
   // gespeichert; applyCalibration() wendet es auf Rohwerte an:
   // korrigiert = matrix * roh + vector.
   // ---------------------------------------------------------------------------
@@ -496,7 +496,25 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Ausgleich — HIER die eigene Implementierung eintragen.
+  // Gauß-Helmert-Ausgleich nach dem 3-Achs-Kalibriermodell
+  //   y_k = M * a_k + b + e_k
+  // mit den sechs statischen Lagen. Als Referenzvektoren a_k dienen die
+  // Nominalrichtungen der Lagen als Einheitsvektoren (Laenge 1 in
+  // g-Einheiten); damit haben die korrigierten Werte direkt die Laenge ~1.
+  // Die Beobachtungen y_k gehen mit ihren Standardfehlern (std) als
+  // Gewichte ein. Das reine Ellipsoid-Modell (nur Betragsinformation)
+  // waere mit sechs Lagen unterbestimmt (6 Bedingungen, 9 Parameter);
+  // die Nominalrichtungen liefern die noetige Zusatzinformation.
+  //
+  // Pro Ausgangskanal i wird das GH-Problem mit den Bedingungen
+  //   f_k(v, theta_i) = y_ki + v_k - (m_ix a_xk + m_iy a_yk + m_iz a_zk + b_i) = 0
+  // geloest (theta_i = [m_ix, m_iy, m_iz, b_i]). Mit A = I, B = -X und
+  // Q = diag(sigma^2) lauten die GH-Normalgleichungen
+  //   S = A Q A' = Q,  N = B' S^-1 B = X' P X  (P = Q^-1)
+  //   w = l - X theta,  dtheta = N^-1 X' P w,  theta += dtheta
+  // Da das Modell linear in den Parametern ist, bleibt N konstant und das
+  // Verfahren konvergiert nach einem Schritt. Kanaluebergreifende
+  // Korrelationen werden vernachlaessigt (P diagonal).
   //
   // Input: measurements — Objekt mit den sechs gemittelten Messwerten,
   //   verschluesselt nach dominanter Achse + Vorzeichen:
@@ -506,27 +524,106 @@
   //   x/y/z: Mittelwerte in m/s² (Rohwerte inkl. Gravitation, Offset,
   //          Skalierung, Fehlstellung).
   //   std:   Standardabweichung des Mittelwerts (Standardfehler
-  //          sigma/sqrt(n)) je Komponente in m/s².
+  //          sigma/sqrt(n)) je Komponente in m/s²; fehlt std oder ist es 0,
+  //          wird numerisch 1e-6 angesetzt.
   //   n:     Anzahl der Samples, aus denen der Mittelwert gebildet wurde.
   //
-  // Erwartete Rueckgabe (Vertrag fuer Speicherung, Anzeige, applyCalibration):
-  //   {
-  //     matrix: [[a11, a12, a13],
-  //              [a21, a22, a23],
-  //              [a31, a32, a33]],   // 3x3-Matrix, zeilenweise
-  //     vector: [t1, t2, t3],        // 3x1-Vektor
-  //   }
-  //   Zusammen beschreiben sie die affine Transformation
-  //     korrigiert = matrix * roh + vector
-  //   applyCalibration() wendet genau diese an und erwartet, dass der
-  //   Schwerkraftsvektor damit in jeder Orientierung naeherungsweise die
-  //   Laenge 1 (in Einheiten von g) besitzt.
-  //   timestamp wird von finishCalibration() ergaenzt.
-  //   Rueckgabe null/undefined bricht die Kalibrierung mit Hinweis ab.
+  // Rueckgabe: { matrix: C, vector: d } mit C = M^-1 (3x3, zeilenweise) und
+  //   d = -C b (3x1), so dass applyCalibration() korrigiert = C * roh + d
+  //   rechnet. timestamp wird von finishCalibration() ergaenzt.
+  //   Rueckgabe null bricht die Kalibrierung mit Hinweis ab.
   // ---------------------------------------------------------------------------
   function computeCalibration(measurements) {
-    // TODO: eigenen Ausgleich implementieren.
-    return null;
+    // Nominalreferenzen der sechs Lagen (Einheitsvektoren in g-Einheiten)
+    const REF = {
+      '+X': [1, 0, 0], '-X': [-1, 0, 0],
+      '+Y': [0, 1, 0], '-Y': [0, -1, 0],
+      '+Z': [0, 0, 1], '-Z': [0, 0, -1],
+    };
+    const keys = Object.keys(REF);
+    if (!keys.every((k) => measurements[k])) return null;
+
+    // --- Matrix-Hilfsfunktionen ---
+    // invert: Gauss-Jordan mit Spaltenpivotisierung; null bei Singularitaet
+    function invert(A) {
+      const n = A.length;
+      const M = A.map((row, i) => row.slice().concat(
+        Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))));
+      for (let col = 0; col < n; col++) {
+        let piv = col;
+        for (let r = col + 1; r < n; r++) {
+          if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+        }
+        if (Math.abs(M[piv][col]) < 1e-12) return null;
+        const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+        const d = M[col][col];
+        for (let j = 0; j < 2 * n; j++) M[col][j] /= d;
+        for (let r = 0; r < n; r++) {
+          if (r === col) continue;
+          const f = M[r][col];
+          for (let j = 0; j < 2 * n; j++) M[r][j] -= f * M[col][j];
+        }
+      }
+      return M.map((row) => row.slice(n));
+    }
+    function transpose(A) {
+      return A[0].map((_, j) => A.map((row) => row[j]));
+    }
+    function multiply(A, B) {
+      const n = A.length, m = B[0].length, p = B.length;
+      const C = Array.from({ length: n }, () => new Array(m).fill(0));
+      for (let i = 0; i < n; i++)
+        for (let j = 0; j < m; j++)
+          for (let k = 0; k < p; k++) C[i][j] += A[i][k] * B[k][j];
+      return C;
+    }
+
+    // --- Gauß-Helmert pro Ausgangskanal ---
+    const Mmat = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const bvec = [0, 0, 0];
+
+    for (let i = 0; i < 3; i++) {
+      const comp = ['x', 'y', 'z'][i];
+      // Beobachtungen l und Varianzen aus den Standardfehlern
+      const l = keys.map((k) => measurements[k][comp]);
+      const sigma2 = keys.map((k) => {
+        const s = measurements[k].std ? Math.abs(measurements[k].std[comp]) : 0;
+        const sigma = Math.max(s, 1e-6); // numerischer Schutz bei std = 0/fehlt
+        return sigma * sigma;
+      });
+      // Designmatrix X (6x4): [a_x, a_y, a_z, 1] je Lage
+      const X = keys.map((k) => REF[k].slice().concat([1]));
+
+      const P = sigma2.map((s) => 1 / s);
+      const Xt = transpose(X);
+      const XtP = Xt.map((row) => row.map((v, k) => v * P[k]));
+      const N = multiply(XtP, X); // N = X' P X (4x4)
+      const Ninv = invert(N);
+      if (!Ninv) return null;
+
+      let theta = [0, 0, 0, 0];
+      for (let iter = 0; iter < 10; iter++) {
+        const w = l.map((lv, k) =>
+          lv - X[k][0] * theta[0] - X[k][1] * theta[1] - X[k][2] * theta[2] - theta[3]);
+        const XtPw = XtP.map((row) => row.reduce((acc, v, k) => acc + v * w[k], 0));
+        const dtheta = Ninv.map((row) =>
+          row.reduce((acc, v, j) => acc + v * XtPw[j], 0));
+        theta = theta.map((t, j) => t + dtheta[j]);
+        const norm = Math.sqrt(dtheta.reduce((acc, v) => acc + v * v, 0));
+        if (norm < 1e-12) break;
+      }
+
+      Mmat[i][0] = theta[0]; Mmat[i][1] = theta[1]; Mmat[i][2] = theta[2];
+      bvec[i] = theta[3];
+    }
+
+    // --- Korrekturtransformation: C = M^-1, d = -C b ---
+    const C = invert(Mmat);
+    if (!C) return null;
+    const d = C.map((row) =>
+      -(row[0] * bvec[0] + row[1] * bvec[1] + row[2] * bvec[2]));
+
+    return { matrix: C, vector: d };
   }
 
   function finishCalibration() {
