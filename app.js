@@ -73,7 +73,7 @@
     { id: '-Y', label: 'Unterseite' },
   ];
 
-  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null };
+  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null };
 
   // Kurzer Signalton: zeigt an, dass weiter gedreht werden soll
   function calibrationBeep() {
@@ -113,6 +113,12 @@
   // - die dominante Achse und ihr Vorzeichen passen zur vorgesehenen Seite
   // - die Messwerte aendern sich ueber 1 Sekunde nur minimal (Stabilitaet)
   function checkPosition() {
+    if (CAL_STATE.sensorError) {
+      return { ready: false, text: CAL_STATE.sensorError };
+    }
+    if (!CAL_STATE.sensorReady) {
+      return { ready: false, text: 'Prüfe Zugriff auf Sensordaten …' };
+    }
     const m = CAL_STATE.lastMotion;
     if (!m || (Date.now() - m.t) > 1000) {
       return { ready: false, text: 'Warte auf Sensordaten …' };
@@ -180,12 +186,36 @@
     CAL_STATE.ready = false;
   }
 
-  function requestSensorPermission() {
-    if (typeof DeviceMotionEvent !== 'undefined' &&
-        typeof DeviceMotionEvent.requestPermission === 'function') {
+  // Prueft automatisch, ob Zugriff auf die Sensordaten verfuegbar ist,
+  // und fragt bei Bedarf (iOS) direkt die Berechtigung ab.
+  // Wird synchron aus dem Knopf-Klick aufgerufen (noetige Nutzer Geste).
+  function initSensorAccess() {
+    CAL_STATE.sensorReady = false;
+    CAL_STATE.sensorError = null;
+
+    if (typeof DeviceMotionEvent === 'undefined') {
+      CAL_STATE.sensorError = 'Keine Beschleunigungssensoren auf diesem Geraet gefunden.';
+      return;
+    }
+
+    const activate = function () {
+      window.removeEventListener('devicemotion', onDeviceMotion);
+      window.addEventListener('devicemotion', onDeviceMotion);
+      CAL_STATE.sensorReady = true;
+    };
+
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
       DeviceMotionEvent.requestPermission().then(function (res) {
-        if (res === 'granted') window.addEventListener('devicemotion', onDeviceMotion);
-      }).catch(function () {});
+        if (res === 'granted') {
+          activate();
+        } else {
+          CAL_STATE.sensorError = 'Sensorzugriff wurde nicht erlaubt.';
+        }
+      }).catch(function () {
+        CAL_STATE.sensorError = 'Sensorzugriff konnte nicht geprueft werden.';
+      });
+    } else {
+      activate();
     }
   }
 
@@ -228,9 +258,9 @@
     CAL_STATE.measurements = {};
     CAL_STATE.lastMotion = null;
     window.removeEventListener('devicemotion', onDeviceMotion);
-    window.addEventListener('devicemotion', onDeviceMotion);
     openCalibrationModal();
     renderCalibrationStep();
+    initSensorAccess();
   }
 
   function openCalibrationModal() {
@@ -279,23 +309,16 @@
     const body = document.getElementById('calib-body');
     if (!body) return;
     const side = CAL_SIDES[CAL_STATE.index];
-    const needsPermission = typeof DeviceMotionEvent !== 'undefined' &&
-      typeof DeviceMotionEvent.requestPermission === 'function';
 
     body.innerHTML =
       '<div class="calib-step">Messwert ' + (CAL_STATE.index + 1) + ' von 6</div>' +
       pictogramSvg(side.id) +
       '<p class="calib-hint">Lege das Handy mit der Seite <strong>' + side.label +
       '</strong> nach unten, dann ruhig hinlegen.</p>' +
-      (needsPermission
-        ? '<button type="button" class="calib-action" id="calib-permission">Sensorzugriff erlauben</button>'
-        : '') +
       '<p class="calib-status" id="calib-status">Prüfe Position …</p>' +
       '<button type="button" class="calib-action primary" id="calib-measure" disabled>Messwert aufnehmen</button>' +
       '<p class="calib-msg" id="calib-msg"></p>';
 
-    const permBtn = document.getElementById('calib-permission');
-    if (permBtn) permBtn.addEventListener('click', requestSensorPermission);
     const measureBtn = document.getElementById('calib-measure');
     measureBtn.addEventListener('click', takeMeasurement);
     measureBtn.disabled = true;
@@ -307,7 +330,7 @@
   function takeMeasurement() {
     const msg = document.getElementById('calib-msg');
     if (!CAL_STATE.ready) {
-      if (msg) msg.textContent = 'Bitte warten: Handy muss ruhig liegen und auf der vorgesehenen Seite liegen.';
+      if (msg) msg.textContent = CAL_STATE.sensorError || 'Bitte warten: Handy muss ruhig liegen und auf der vorgesehenen Seite liegen.';
       return;
     }
     const m = CAL_STATE.lastMotion;
