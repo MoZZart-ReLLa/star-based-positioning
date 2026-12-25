@@ -440,6 +440,23 @@
     function norm(a) { return scale(a, 1 / len(a)); }
     function round6(v) { return Math.round(v * 1e6) / 1e6; }
 
+    // Gegenrichtungs-Pruefung: Die letzten drei Messwerte muessen die
+    // negative Richtung der ersten drei bestaetigen (Paare 1<->4, 2<->6, 3<->5).
+    const stepIds = Object.keys(CAL_STATE.measurements);
+    const PAIRS = [[0, 3], [1, 5], [2, 4]];
+    for (const pair of PAIRS) {
+      const a = CAL_STATE.measurements[stepIds[pair[0]]];
+      const b = CAL_STATE.measurements[stepIds[pair[1]]];
+      if (!a || !b) continue;
+      const angle = angleDeg(a, b);
+      if (angle < 150) {
+        renderCalibrationError('Messwert ' + (pair[1] + 1) + ' bestaetigt nicht die Gegenrichtung von Messwert ' +
+          (pair[0] + 1) + ' (Winkel ' + angle.toFixed(0) + '°, erwartet ca. 180°). ' +
+          'Bitte Kalibrierung neu starten und die Lagen sauber ablegen.');
+        return;
+      }
+    }
+
     // Dominante Achse + Vorzeichen jeder Messung als Referenz auswerten
     const byKey = {};
     Object.keys(CAL_STATE.measurements).forEach((stepId) => {
