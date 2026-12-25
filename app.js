@@ -39,7 +39,7 @@
     longitude: 13.4050,
     latMode: (LAT_MODES.some((m) => m.id === savedLatMode)) ? savedLatMode : 'geodaetisch',
     format: (FORMATS.some((f) => f.id === savedFormat)) ? savedFormat : 'DD',
-    gyroCalibrated: false,
+    gyroCalibrated: !!getCookie('gyroCal'),
   };
 
   // ---------------------------------------------------------------------------
