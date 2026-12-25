@@ -225,14 +225,10 @@ body {
 
 .coord-min {
   display: inline-block;
-  min-width: 2ch;
-  text-align: right;
 }
 
 .coord-sec {
   display: inline-block;
-  min-width: 4ch;
-  text-align: right;
 }
 
 .coord-value .direction {
