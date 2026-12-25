@@ -1,15 +1,17 @@
-# Offline-Notizen – PWA-Vorlage
+# Position
 
-Eine kleine, installierbare Web-App für iPhone und andere Browser. Sie besteht aus statischen Dateien, benötigt keinen Build-Schritt und lädt keine externen Ressourcen. Die enthaltene Notizfunktion demonstriert die lokale Datenspeicherung.
+Eine bewusst **leere**, installierbare Offline-Web-App für iPhone und andere Browser. Der sichtbare Body enthält nur ein leeres `<main id="app">`-Element. Name und Home-Bildschirm-Symbol sind auf **Position** beziehungsweise ein **Fernglas mit gelbem Stern rechts oben** eingestellt.
+
+Die App besteht aus statischen Dateien, benötigt keinen Build-Schritt und lädt keine externen Ressourcen.
 
 ## Funktionen
 
-- Mobil optimierte Oberfläche mit Safe-Area-Unterstützung für das iPhone
+- Vollständig leere Oberfläche ohne Demo-Inhalte
+- App-Name **Position** im Manifest, HTML-Titel und für iOS
+- Fernglas-Stern-Icon als SVG sowie PNG in 180, 192 und 512 Pixeln
 - Installation über **Zum Home-Bildschirm** und Anzeige im Vollbild (`standalone`)
 - Offline-App-Shell über einen Service Worker
-- Notizen lokal in `localStorage`, ohne Cloud oder Tracking
-- Online-/Offline-Anzeige und sichtbarer Status des Offline-Modus
-- Helles und dunkles Farbschema nach Systemeinstellung
+- Keine lokale Datenspeicherung, Cloud oder Tracking
 
 ## Lokal ausführen
 
@@ -26,36 +28,33 @@ Ein Aufruf über die lokale Netzwerk-IP mit normalen HTTP reicht auf dem iPhone 
 ## Auf dem iPhone installieren
 
 1. Den Ordner mit allen Dateien auf einem statischen Hosting mit HTTPS bereitstellen. GitHub Pages, Cloudflare Pages, Netlify und ein eigener Webserver sind geeignet.
-2. Die HTTPS-Adresse in **Safari** öffnen.
-3. Warten, bis im technischen Status **„Bereit · App-Shell ist offline verfügbar“** steht.
-4. In Safari **Teilen → Zum Home-Bildschirm → Hinzufügen** wählen.
-5. Die App über ihr neues Symbol starten. Nach dem ersten vollständigen Laden funktionieren Oberfläche und Notizen ohne Internet.
+2. Die HTTPS-Adresse in **Safari** öffnen und einige Sekunden warten, damit der Service Worker alle Dateien zwischenspeichern kann.
+3. In Safari **Teilen → Zum Home-Bildschirm → Hinzufügen** wählen.
+4. Die App über das Symbol **Position** starten. Nach dem ersten vollständigen Laden funktioniert die leere App auch ohne Internet.
 
 Alle Pfade sind relativ. Die App kann daher auch in einem Unterverzeichnis des Hostings liegen.
 
+Falls nach einer Aktualisierung noch das alte Icon oder der alte Name angezeigt wird, das vorhandene Home-Bildschirm-Symbol entfernen und die aktualisierte Seite erneut hinzufügen. iOS kann Web-App-Symbole zwischenspeichern.
+
 ## Offline-Verhalten
 
-`sw.js` speichert beim Installieren alle Dateien der App-Shell im Cache:
+`sw.js` speichert beim Installieren alle Dateien der App-Shell im Cache `position-v1`:
 
 - Seitenaufrufe verwenden online das Netz und offline die zwischengespeicherte `index.html`.
 - Lokale statische Dateien werden bevorzugt aus dem Cache geladen.
+- Alte Caches der früheren Notiz-Vorlage werden bei der Aktivierung entfernt.
 - Es werden keine Drittanbieter- oder Cross-Origin-Anfragen zwischengespeichert.
 
-Wenn sich eine zwischengespeicherte Datei ändert, `CACHE_NAME` in `sw.js` erhöhen, beispielsweise von `offline-notes-v1` auf `offline-notes-v2`. Dadurch erhält die installierte App beim nächsten Online-Besuch die neue Version.
-
-## Daten und Grenzen
-
-Die Notizen liegen origin-bezogen im `localStorage` des jeweiligen Browsers. Sie werden nicht synchronisiert. Das Löschen von Website-Daten, der private Modus oder ein Wechsel des Browsers beziehungsweise der HTTPS-Adresse kann den Zugriff auf die Daten verhindern. Für produktive bzw. wichtige Daten sollte die Vorlage um Export und Backup ergänzt werden.
+Wenn sich eine zwischengespeicherte Datei ändert, `CACHE_NAME` in `sw.js` erhöhen, beispielsweise von `position-v1` auf `position-v2`. Dadurch erhält die installierte App beim nächsten Online-Besuch die neue Version.
 
 ## Anpassen
 
-- **Name und Texte:** `index.html` und `manifest.webmanifest`
-- **Farben und Layout:** `styles.css`
-- **Fachlogik und Speicherung:** `app.js`
+- **Leerer Ausgangspunkt:** `<main id="app">` in `index.html`
+- **Hintergrund und Layout:** `styles.css`
+- **Fachlogik:** `app.js` – derzeit wird dort nur der Service Worker registriert
 - **Offline-Strategie:** `sw.js`
-- **App-Symbole:** Dateien in `icons/` sowie Einträge im Manifest
-
-Die Notizfunktion kann durch die gewünschte Fachlogik ersetzt werden. Manifest, Service Worker und die lokale Speicherung bleiben als Grundlage erhalten.
+- **Name:** `index.html` und `manifest.webmanifest`
+- **App-Symbol:** Dateien in `icons/` sowie Einträge im Manifest
 
 ## Projektstruktur
 
@@ -84,7 +83,7 @@ Statische und HTTP-Prüfungen:
 python3 -m unittest discover -s tests -v
 ```
 
-Die acht Tests prüfen unter anderem Manifest-Angaben, iPhone-Meta-Tags, Icon-Größen, lokale Referenzen, die vollständige App-Shell und deren Auslieferung durch einen lokalen HTTP-Server.
+Die neun Tests prüfen unter anderem den Namen **Position**, die vollständig leere App, iPhone-Meta-Tags, Icon-Größen, lokale Referenzen, die vollständige App-Shell und deren Auslieferung durch einen lokalen HTTP-Server.
 
 Zusätzlich gibt es einen echten Browsertest mit Firefox und ohne Python-Zusatzpakete:
 
@@ -92,4 +91,4 @@ Zusätzlich gibt es einen echten Browsertest mit Firefox und ohne Python-Zusatzp
 python3 tests/browser_smoke.py
 ```
 
-Dieser Test verwendet ein temporäres Firefox-Profil. Er speichert eine Notiz über das Formular, lädt die Seite neu, stoppt den Webserver und prüft anschließend, ob App, Notiz und zentrale Dateien weiterhin offline aus dem Service-Worker-Cache kommen. Ein Screenshot wird unter `offline-pwa-firefox.png` im temporären Systemverzeichnis abgelegt. Der Test ersetzt nicht den abschließenden Installationstest in Safari auf einem physischen iPhone.
+Dieser Test verwendet ein temporäres Firefox-Profil. Er prüft die leere App, lädt sie neu, stoppt den Webserver und kontrolliert anschließend, ob **Position**, zentrale Dateien und die neuen Icons weiterhin offline aus dem Service-Worker-Cache kommen. Der Test ersetzt nicht den abschließenden Installationstest in Safari auf einem physischen iPhone.

@@ -1,6 +1,7 @@
 'use strict';
 
-const CACHE_PREFIX = 'offline-notes-';
+const CACHE_PREFIX = 'position-';
+const LEGACY_CACHE_PREFIX = 'offline-notes-';
 const CACHE_NAME = `${CACHE_PREFIX}v1`;
 const APP_SHELL = [
   './',
@@ -27,7 +28,9 @@ self.addEventListener('activate', (event) => {
     const cacheNames = await caches.keys();
     await Promise.all(
       cacheNames
-        .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+        .filter((name) => name !== CACHE_NAME && (
+          name.startsWith(CACHE_PREFIX) || name.startsWith(LEGACY_CACHE_PREFIX)
+        ))
         .map((name) => caches.delete(name)),
     );
     await self.clients.claim();

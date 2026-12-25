@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Echter Firefox-Smoke-Test für Speicherung und Offline-Betrieb.
+"""Echter Firefox-Smoke-Test für die leere App und den Offline-Betrieb.
 
 Voraussetzung: Firefox mit Marionette. Es werden keine Python-Zusatzpakete
 benötigt. Der Test verwendet ein temporäres Profil und einen temporären Server.
 """
 
-import base64
 import json
 import shutil
 import socket
@@ -18,7 +17,6 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTE_TEXT = 'Offline-Testnotiz – bleibt erhalten'
 
 
 class MarionetteError(RuntimeError):
@@ -149,13 +147,34 @@ def wait_for_service_worker(client):
           controlled: Boolean(navigator.serviceWorker.controller),
           scope: registration.scope,
           caches: await caches.keys(),
-          status: document.querySelector('#pwa-status').textContent,
         });
       })().catch((error) => done({ error: String(error) }));
     """)
     if result.get('error'):
         raise AssertionError(result['error'])
     return result
+
+
+def read_empty_app(client):
+    return client.execute("""
+      const app = document.querySelector('#app');
+      return {
+        title: document.title,
+        text: document.body.innerText.trim(),
+        bodyElements: Array.from(document.body.children).map((element) => element.tagName),
+        appChildren: app ? app.children.length : -1,
+        localStorageEntries: localStorage.length,
+        controlled: Boolean(navigator.serviceWorker.controller),
+      };
+    """)
+
+
+def assert_empty_position_app(state):
+    assert state['title'] == 'Position', state
+    assert state['text'] == '', state
+    assert state['bodyElements'] == ['MAIN'], state
+    assert state['appChildren'] == 0, state
+    assert state['localStorageEntries'] == 0, state
 
 
 def run_test():
@@ -173,7 +192,7 @@ def run_test():
     client = None
     log = tempfile.TemporaryFile(mode='w+t', encoding='utf-8')
     try:
-        with tempfile.TemporaryDirectory(prefix='offline-pwa-firefox-') as profile_name:
+        with tempfile.TemporaryDirectory(prefix='position-pwa-firefox-') as profile_name:
             profile = Path(profile_name)
             marionette_port = free_port()
             (profile / 'user.js').write_text(f"""
@@ -202,34 +221,15 @@ def run_test():
                 client.command('WebDriver:Navigate', {'url': url})
                 worker = wait_for_service_worker(client)
             assert worker['controlled'], f'Seite wird nicht vom Service Worker kontrolliert: {worker}'
-            assert 'offline-notes-v1' in worker['caches'], worker
-            print('1. Service Worker aktiv und App-Shell zwischengespeichert:', worker)
-
-            saved = client.execute(f"""
-              const input = document.querySelector('#note-input');
-              input.value = {json.dumps(NOTE_TEXT)};
-              input.dispatchEvent(new Event('input', {{ bubbles: true }}));
-              document.querySelector('#note-form').requestSubmit();
-              return {{
-                stored: JSON.parse(localStorage.getItem('offline-notes.notes.v1')),
-                visible: document.querySelector('.note-text')?.textContent,
-                count: document.querySelectorAll('.note-item').length,
-              }};
-            """)
-            assert saved['count'] == 1 and saved['visible'] == NOTE_TEXT, saved
-            assert saved['stored'][0]['text'] == NOTE_TEXT, saved
-            print('2. Notiz über das Formular lokal gespeichert:', saved['count'])
+            assert 'position-v1' in worker['caches'], worker
+            online = read_empty_app(client)
+            assert_empty_position_app(online)
+            print('1. „Position“ ist leer; Service Worker und App-Shell sind aktiv:', worker)
 
             client.command('WebDriver:Navigate', {'url': url})
             wait_for_service_worker(client)
-            restored = client.execute("""
-              return {
-                count: document.querySelectorAll('.note-item').length,
-                text: document.querySelector('.note-text')?.textContent,
-              };
-            """)
-            assert restored == {'count': 1, 'text': NOTE_TEXT}, restored
-            print('3. Notiz nach einem Online-Neuladen wiederhergestellt')
+            assert_empty_position_app(read_empty_app(client))
+            print('2. Die leere App bleibt nach einem Online-Neuladen unverändert')
 
             server.shutdown()
             server.server_close()
@@ -242,34 +242,27 @@ def run_test():
             except MarionetteError as error:
                 navigation_error = str(error)
 
-            offline = client.execute("""
-              return {
-                title: document.title,
-                count: document.querySelectorAll('.note-item').length,
-                text: document.querySelector('.note-text')?.textContent,
-                controlled: Boolean(navigator.serviceWorker.controller),
-              };
-            """)
-            assert offline['title'] == 'Offline-Notizen', (navigation_error, offline)
+            offline = read_empty_app(client)
+            assert_empty_position_app(offline)
             assert offline['controlled'], (navigation_error, offline)
-            assert offline['count'] == 1 and offline['text'] == NOTE_TEXT, offline
-            print('4. App und Notiz nach Stoppen des Webservers offline geladen')
+            print('3. „Position“ lädt nach Stoppen des Webservers leer und offline')
 
             assets = client.execute_async("""
               const done = arguments[arguments.length - 1];
-              Promise.all(['./styles.css', './app.js', './manifest.webmanifest'].map(async (url) => {
+              const urls = [
+                './styles.css',
+                './app.js',
+                './manifest.webmanifest',
+                './icons/apple-touch-icon.png',
+                './icons/icon-512.png',
+              ];
+              Promise.all(urls.map(async (url) => {
                 const response = await fetch(url);
                 return { url, ok: response.ok, status: response.status };
               })).then(done).catch((error) => done({ error: String(error) }));
             """)
             assert isinstance(assets, list) and all(asset['ok'] for asset in assets), assets
-            print('5. Zentrale Dateien offline aus dem Cache geladen:', assets)
-
-            screenshot = client.value(client.command('WebDriver:TakeScreenshot', {}))
-            if isinstance(screenshot, str) and screenshot:
-                screenshot_path = Path(tempfile.gettempdir()) / 'offline-pwa-firefox.png'
-                screenshot_path.write_bytes(base64.b64decode(screenshot))
-                print('Screenshot:', screenshot_path)
+            print('4. Zentrale Dateien und neue Icons offline aus dem Cache geladen:', assets)
 
             print('BROWSER SMOKE TEST: OK')
     except Exception:

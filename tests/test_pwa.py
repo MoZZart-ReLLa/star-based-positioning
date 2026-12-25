@@ -18,14 +18,32 @@ class HtmlInspector(HTMLParser):
         super().__init__()
         self.assets = []
         self.meta = {}
+        self.in_body = False
+        self.body_text = []
+        self.body_elements = []
+        self.main_attributes = None
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
+        if tag == 'body':
+            self.in_body = True
+        elif self.in_body:
+            self.body_elements.append(tag)
+        if tag == 'main' and attributes.get('id') == 'app':
+            self.main_attributes = attributes
         if tag == 'meta' and attributes.get('name'):
             self.meta[attributes['name']] = attributes.get('content', '')
         attribute = {'script': 'src', 'img': 'src', 'link': 'href'}.get(tag)
         if attribute and attributes.get(attribute):
             self.assets.append(attributes[attribute])
+
+    def handle_endtag(self, tag):
+        if tag == 'body':
+            self.in_body = False
+
+    def handle_data(self, data):
+        if self.in_body and data.strip():
+            self.body_text.append(data.strip())
 
 
 def app_shell_urls():
@@ -71,12 +89,12 @@ class PwaTests(unittest.TestCase):
         cls.server_thread.join(timeout=5)
 
     def test_manifest_supports_installed_standalone_app(self):
+        self.assertEqual(self.manifest['name'], 'Position')
+        self.assertEqual(self.manifest['short_name'], 'Position')
         self.assertEqual(self.manifest['start_url'], './')
         self.assertEqual(self.manifest['scope'], './')
         self.assertEqual(self.manifest['display'], 'standalone')
         self.assertEqual(self.manifest['lang'], 'de')
-        self.assertTrue(self.manifest['name'])
-        self.assertTrue(self.manifest['short_name'])
 
     def test_manifest_icons_exist_with_declared_dimensions(self):
         icons = self.manifest['icons']
@@ -92,9 +110,19 @@ class PwaTests(unittest.TestCase):
 
     def test_iphone_meta_tags_and_viewport_are_present(self):
         self.assertEqual(self.inspector.meta.get('apple-mobile-web-app-capable'), 'yes')
-        self.assertEqual(self.inspector.meta.get('apple-mobile-web-app-title'), 'Offline-Notizen')
+        self.assertEqual(self.inspector.meta.get('apple-mobile-web-app-title'), 'Position')
         self.assertIn('viewport-fit=cover', self.inspector.meta.get('viewport', ''))
         self.assertIn('./icons/apple-touch-icon.png', self.inspector.assets)
+        self.assertIn('<title>Position</title>', self.html)
+
+    def test_app_body_is_completely_empty(self):
+        self.assertEqual(self.inspector.body_elements, ['main'])
+        self.assertEqual(self.inspector.body_text, [])
+        self.assertEqual(self.inspector.main_attributes, {
+            'id': 'app', 'aria-label': 'Position',
+        })
+        app = (ROOT / 'app.js').read_text(encoding='utf-8')
+        self.assertNotIn('localStorage', app)
 
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:
@@ -130,14 +158,13 @@ class PwaTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertIsNone(re.search(r'https?://', source), f'Externe URL in {name}')
 
-    def test_offline_and_local_storage_hooks_are_present(self):
+    def test_offline_hooks_are_present(self):
         worker = (ROOT / 'sw.js').read_text(encoding='utf-8')
         app = (ROOT / 'app.js').read_text(encoding='utf-8')
+        self.assertIn("const CACHE_PREFIX = 'position-'", worker)
         self.assertIn("self.addEventListener('fetch'", worker)
         self.assertIn("request.mode === 'navigate'", worker)
         self.assertIn('cache.match(indexUrl)', worker)
-        self.assertIn('window.localStorage.setItem', app)
-        self.assertIn('window.localStorage.getItem', app)
         self.assertIn("navigator.serviceWorker.register('./sw.js')", app)
 
 

@@ -1,8 +1,7 @@
 {
   "id": "./",
-  "name": "Offline-Notizen – PWA-Vorlage",
-  "short_name": "Notizen",
-  "description": "Eine installierbare Offline-PWA mit lokal gespeicherten Notizen.",
+  "name": "Position",
+  "short_name": "Position",
   "lang": "de",
   "dir": "ltr",
   "start_url": "./",
@@ -10,7 +9,6 @@
   "display": "standalone",
   "background_color": "#f3f6fb",
   "theme_color": "#175cd3",
-  "categories": ["productivity", "utilities"],
   "icons": [
     {
       "src": "./icons/icon-192.png",

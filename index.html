@@ -4,14 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#175cd3">
-  <meta name="description" content="Eine installierbare Offline-PWA mit lokal gespeicherten Notizen.">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Offline-Notizen">
+  <meta name="apple-mobile-web-app-title" content="Position">
 
-  <title>Offline-Notizen</title>
+  <title>Position</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -19,92 +18,6 @@
   <script src="./app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Zum Inhalt springen</a>
-
-  <div class="app-shell">
-    <header class="app-header">
-      <div class="brand">
-        <img class="brand-icon" src="./icons/icon-192.png" width="52" height="52" alt="">
-        <div>
-          <p class="eyebrow">PWA-Vorlage</p>
-          <h1>Offline-Notizen</h1>
-        </div>
-      </div>
-      <div class="status-badge" id="network-status" data-state="pending" role="status" aria-live="polite">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span id="network-status-text">Status wird geprüft …</span>
-      </div>
-    </header>
-
-    <main class="main-content" id="main-content">
-      <section class="card composer-card" aria-labelledby="composer-title">
-        <div class="section-heading">
-          <h2 id="composer-title">Neue Notiz</h2>
-          <span class="local-badge">Nur lokal</span>
-        </div>
-        <p class="section-intro">Deine Einträge werden ausschließlich in diesem Browser auf diesem Gerät gespeichert.</p>
-
-        <form id="note-form">
-          <label for="note-input">Notiztext</label>
-          <textarea id="note-input" name="note" rows="4" maxlength="2000" required placeholder="Was möchtest du festhalten?"></textarea>
-          <div class="form-meta">
-            <span class="char-count" id="char-count">0 / 2000</span>
-            <button class="primary-button" type="submit">Notiz speichern</button>
-          </div>
-          <p class="form-message" id="form-message" role="status" aria-live="polite"></p>
-        </form>
-      </section>
-
-      <section class="card notes-card" aria-labelledby="notes-title">
-        <div class="section-heading">
-          <h2 id="notes-title">Gespeicherte Notizen</h2>
-          <span class="count-badge" id="note-count">0 Notizen</span>
-        </div>
-
-        <div class="notes-list" id="notes-list" hidden></div>
-        <div class="empty-state" id="empty-state">
-          <svg class="empty-icon" viewBox="0 0 48 48" aria-hidden="true">
-            <path d="M14 6h14l8 8v28H14z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-            <path d="M28 6v9h8M20 24h10M20 31h10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <h3>Noch keine Notizen</h3>
-          <p>Speichere deine erste Notiz. Sie bleibt auch offline erhalten.</p>
-        </div>
-      </section>
-
-      <section class="card install-card" id="install-card" aria-labelledby="install-title">
-        <div class="section-heading">
-          <h2 id="install-title">Auf dem iPhone installieren</h2>
-          <span class="local-badge">Safari</span>
-        </div>
-        <ol class="install-steps">
-          <li><strong>In Safari öffnen.</strong> Rufe die App über eine HTTPS-Adresse auf.</li>
-          <li><strong>Teilen-Menü öffnen.</strong> Tippe auf das Teilen-Symbol in der Safari-Werkzeugleiste.</li>
-          <li><strong>Zum Home-Bildschirm hinzufügen.</strong> Wähle den Eintrag und bestätige mit „Hinzufügen“.</li>
-        </ol>
-        <button class="secondary-button" id="install-button" type="button" hidden>App installieren</button>
-        <p class="muted" id="install-message">Warte vor der Installation, bis unten „Offline-Modus bereit“ angezeigt wird.</p>
-      </section>
-
-      <section class="card status-card" aria-label="Technischer Status">
-        <div class="status-item">
-          <h2>Offline-Modus</h2>
-          <p class="status-value" id="pwa-status" data-state="pending" role="status" aria-live="polite">Wird vorbereitet …</p>
-        </div>
-        <div class="status-item">
-          <h2>Datenspeicher</h2>
-          <p class="status-value" id="storage-status">Lokaler Browser-Speicher</p>
-        </div>
-      </section>
-    </main>
-
-    <footer class="app-footer">
-      <p>Keine Cloud. Kein Tracking. Deine Daten bleiben auf diesem Gerät.</p>
-    </footer>
-  </div>
-
-  <noscript>
-    <div class="noscript-message">Für diese App wird JavaScript benötigt.</div>
-  </noscript>
+  <main id="app" aria-label="Position"></main>
 </body>
 </html>
