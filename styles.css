@@ -250,8 +250,9 @@ body {
 
 .calib-last {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 16px;
 }
 
 .calib-last-label {
@@ -265,14 +266,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.calib-last-row {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.calib-accuracy {
+.calib-stack {
   display: flex;
   flex-direction: column;
   gap: 2px;

@@ -246,13 +246,13 @@
     const lastCalib = document.createElement('div');
     lastCalib.className = 'calib-last';
     lastCalib.innerHTML =
-      '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
-      '<span class="calib-last-row">' +
+      '<span class="calib-stack">' +
+        '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
         '<span class="calib-last-value" id="calib-last-value"></span>' +
-        '<span class="calib-accuracy" id="calib-accuracy" style="display:none">' +
-          '<span class="calib-last-label">Genauigkeit (1σ):</span>' +
-          '<span class="calib-last-value" id="calib-accuracy-value"></span>' +
-        '</span>' +
+      '</span>' +
+      '<span class="calib-stack" id="calib-accuracy" style="display:none">' +
+        '<span class="calib-last-label">Genauigkeit (1σ):</span>' +
+        '<span class="calib-last-value" id="calib-accuracy-value"></span>' +
       '</span>';
     calibRow.appendChild(lastCalib);
     app.appendChild(calibRow);
