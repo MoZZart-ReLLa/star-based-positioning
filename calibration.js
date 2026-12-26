@@ -632,7 +632,53 @@
       ? Ninv.map((row, j) => sigma0 * Math.sqrt(Math.abs(row[j])))
       : null;
 
-    return { matrix: C, vector: d, sigma0: sigma0, xiStd: xiStd, iterations: iterations };
+    // --- Fehlerfortpflanzung: Richtungsgenauigkeit einer Einzelmessung ---
+    // Arbeitspunkt: Schwere vertikal, a0 = (0,0,1) in g-Einheiten (|a| = 1).
+    // Kovarianz des korrigierten Vektors a = C (y - b):
+    //   SUM_a = C SUM_y C'  +  J SUM_xi J'
+    //   SUM_y:  Messrauschen (mittlere Kanalvarianzen der sechs Messungen)
+    //   SUM_xi: Parameterkovarianz = sigma0^2 * Q_xi_xi (Q_xi_xi = Ninv)
+    //   J = da/dxi mit da/dm_jk = -a_k * (j-te Spalte von C), da/db = -C
+    // Am Arbeitspunkt a0 = (0,0,1) tragen nur mzz sowie bx, by, bz bei.
+    const sigmaY2 = [0, 1, 2].map((c) => {
+      const comp = ['x', 'y', 'z'][c];
+      const variances = keys.map((k) => {
+        const s = measurements[k].std ? Math.abs(measurements[k].std[comp]) : 0;
+        const sigma = s > 0 ? s : sigma_sDefault;
+        return sigma * sigma;
+      });
+      return variances.reduce((acc, v) => acc + v, 0) / variances.length;
+    });
+    const SUMy = [
+      [sigmaY2[0], 0, 0],
+      [0, sigmaY2[1], 0],
+      [0, 0, sigmaY2[2]],
+    ];
+    const Ct = transpose(C); // Ct[j] = j-te Spalte von C
+    const SUMaMess = multiply(multiply(C, SUMy), Ct);
+
+    const J = [0, 1, 2].map((row) => [
+      0, 0, 0, 0, 0,
+      -Ct[2][row], // mzz (a_z = 1)
+      -Ct[0][row], // bx
+      -Ct[1][row], // by
+      -Ct[2][row], // bz
+    ]);
+    const SUMxi = Ninv.map((row) => row.map((v) => v * sigma0 * sigma0));
+    const SUMaKal = multiply(multiply(J, SUMxi), transpose(J));
+    const SUMa = SUMaMess.map((row, r) => row.map((v, c) => v + SUMaKal[r][c]));
+
+    // Kippwinkel: theta_y ~ a_x / a_z, theta_x ~ -a_y / a_z; bei |a| = 1
+    // ist die Winkelvarianz in rad^2 gleich der transversalen Varianz in g^2.
+    // Repräsentativ: mittlere transversale Varianz beider Kippachsen.
+    const dirSigmaRad = Math.sqrt(Math.max((SUMa[0][0] + SUMa[1][1]) / 2, 0));
+
+    return {
+      matrix: C, vector: d, sigma0: sigma0, xiStd: xiStd, iterations: iterations,
+      dirSigmaRad: dirSigmaRad,
+      dirSigma95Rad: 2.45 * dirSigmaRad, // 95 %-Richtungsfehler (Rayleigh, chi2_2 = 5.99)
+      SUMaDiag: [SUMa[0][0], SUMa[1][1], SUMa[2][2]],
+    };
   }
 
   function finishCalibration() {
@@ -703,6 +749,14 @@
     if (!body) return;
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
+      (result.dirSigmaRad !== undefined
+        ? '<div class="calib-axis">Richtungsgenauigkeit (1σ): ' +
+          (result.dirSigmaRad * 1000).toFixed(1) + ' mrad ≈ ' +
+          (result.dirSigmaRad * 180 / Math.PI).toFixed(2) + '°</div>' +
+          '<div class="calib-axis">95 % Richtungsfehler: ' +
+          (result.dirSigma95Rad * 1000).toFixed(1) + ' mrad ≈ ' +
+          (result.dirSigma95Rad * 180 / Math.PI).toFixed(2) + '°</div>'
+        : '') +
       '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';
     document.getElementById('calib-done').addEventListener('click', () => {
       saveCalibration(result);
