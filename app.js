@@ -247,7 +247,10 @@
     lastCalib.className = 'calib-last';
     lastCalib.innerHTML =
       '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
-      '<span class="calib-last-value" id="calib-last-value"></span>';
+      '<span class="calib-last-row">' +
+        '<span class="calib-last-value" id="calib-last-value"></span>' +
+        '<span class="calib-last-value" id="calib-accuracy-value"></span>' +
+      '</span>';
     calibRow.appendChild(lastCalib);
     app.appendChild(calibRow);
     Calibration.updateLastCalibration();

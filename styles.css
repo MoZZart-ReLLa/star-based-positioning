@@ -265,6 +265,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.calib-last-row {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
 .calibration-btn {
   appearance: none;
   -webkit-appearance: none;

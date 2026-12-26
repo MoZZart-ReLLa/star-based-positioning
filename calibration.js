@@ -335,15 +335,23 @@
 
   function updateLastCalibration() {
     const el = document.getElementById('calib-last-value');
-    if (!el) return;
+    const accEl = document.getElementById('calib-accuracy-value');
     const data = getLastCalibration();
     if (data && data.timestamp) {
-      el.textContent = new Date(data.timestamp).toLocaleString('de-DE', {
-        day: '2-digit', month: '2-digit', year: 'numeric',
-        hour: '2-digit', minute: '2-digit',
-      });
+      if (el) {
+        el.textContent = new Date(data.timestamp).toLocaleString('de-DE', {
+          day: '2-digit', month: '2-digit', year: 'numeric',
+          hour: '2-digit', minute: '2-digit',
+        });
+      }
+      if (accEl) {
+        accEl.textContent = (typeof data.dirSigmaRad === 'number')
+          ? '1σ: ' + (data.dirSigmaRad * 180 / Math.PI).toFixed(1).replace('.', ',') + '°'
+          : '';
+      }
     } else {
-      el.textContent = '\u2013';
+      if (el) el.textContent = '\u2013';
+      if (accEl) accEl.textContent = '';
     }
   }
 
@@ -760,10 +768,7 @@
       (result.dirSigmaRad !== undefined
         ? '<div class="calib-axis">Richtungsgenauigkeit (1σ): ' +
           (result.dirSigmaRad * 1000).toFixed(1) + ' mrad ≈ ' +
-          (result.dirSigmaRad * 180 / Math.PI).toFixed(2) + '°</div>' +
-          '<div class="calib-axis">95 % Richtungsfehler: ' +
-          (result.dirSigma95Rad * 1000).toFixed(1) + ' mrad ≈ ' +
-          (result.dirSigma95Rad * 180 / Math.PI).toFixed(2) + '°</div>'
+          (result.dirSigmaRad * 180 / Math.PI).toFixed(2) + '°</div>'
         : '') +
       '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';
     document.getElementById('calib-done').addEventListener('click', () => {
