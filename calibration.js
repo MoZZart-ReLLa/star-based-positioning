@@ -677,22 +677,15 @@
       return;
     }
 
-    // Eigener Ausgleich: die sechs Messwerte an computeCalibration()
-    // uebergeben. Dessen Ergebnis wird gespeichert und angezeigt.
+    // Ausgleich: die sechs Messwerte an computeCalibration() uebergeben.
+    // Das Ergebnis wird zunaechst nur angezeigt; gespeichert wird es
+    // erst durch den Fertig-Button (saveCalibration).
     const result = computeCalibration(byKey);
     if (!result) {
       renderCalibrationError('Die Ausgleichsfunktion computeCalibration() ist noch nicht implementiert (siehe app.js).');
       return;
     }
     result.timestamp = Date.now();
-
-    document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify(result)) +
-      ';path=/;max-age=31536000;samesite=lax';
-
-    gyroCalibrated = true;
-    const btn = document.querySelector('.calibration-btn');
-    if (btn) btn.classList.add('calibrated');
-    updateLastCalibration();
 
     CAL_STATE.index = 0;
     CAL_STATE.measurements = {};
@@ -717,26 +710,25 @@
   function renderCalibrationResult(result) {
     const body = document.getElementById('calib-body');
     if (!body) return;
-
-    // Transformationsmatrix (3x3, zeilenweise) und Translationsvektor (3x1)
-    let matrixHtml = '';
-    result.matrix.forEach((row) => {
-      matrixHtml += '<div class="calib-axis">[' + row.join(', ') + ']</div>';
-    });
-
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
-      '<div class="calib-g">Matrix (3×3):</div>' +
-      matrixHtml +
-      '<div class="calib-g">Vektor (3×1):</div>' +
-      '<div class="calib-axis">[' + result.vector.join(', ') + ']</div>' +
-      (result.sigma0 !== undefined
-        ? '<div class="calib-axis">σ₀ a posteriori: ' + result.sigma0.toFixed(3) +
-          ' (Soll ≈ 1, Freiheitsgrade 9)</div>'
-        : '') +
-      '<div class="calib-axis">korrigiert = matrix · roh + vector</div>' +
       '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
-    document.getElementById('calib-done').addEventListener('click', closeCalibrationModal);
+    document.getElementById('calib-done').addEventListener('click', () => {
+      saveCalibration(result);
+      closeCalibrationModal();
+    });
+  }
+
+  // Speichert das Kalibrierergebnis im Cookie und aktualisiert den Status.
+  // Wird erst durch den Fertig-Button nach erfolgreichem Ausgleich
+  // ausgeloest; bei Abbruch davor bleibt die alte Kalibrierung gueltig.
+  function saveCalibration(result) {
+    document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify(result)) +
+      ';path=/;max-age=31536000;samesite=lax';
+    gyroCalibrated = true;
+    const btn = document.querySelector('.calibration-btn');
+    if (btn) btn.classList.add('calibrated');
+    updateLastCalibration();
   }
 
   // Wendet die gespeicherte Kalibrierung auf einen Rohmesswert an:
