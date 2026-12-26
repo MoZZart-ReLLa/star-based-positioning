@@ -336,7 +336,9 @@
   function updateLastCalibration() {
     const el = document.getElementById('calib-last-value');
     const accEl = document.getElementById('calib-accuracy-value');
+    const accBox = document.getElementById('calib-accuracy');
     const data = getLastCalibration();
+    const hasAccuracy = !!(data && typeof data.dirSigmaRad === 'number');
     if (data && data.timestamp) {
       if (el) {
         el.textContent = new Date(data.timestamp).toLocaleString('de-DE', {
@@ -344,15 +346,16 @@
           hour: '2-digit', minute: '2-digit',
         });
       }
-      if (accEl) {
-        accEl.textContent = (typeof data.dirSigmaRad === 'number')
-          ? '1σ: ' + (data.dirSigmaRad * 180 / Math.PI).toFixed(1).replace('.', ',') + '°'
-          : '';
-      }
-    } else {
-      if (el) el.textContent = '\u2013';
-      if (accEl) accEl.textContent = '';
+    } else if (el) {
+      el.textContent = '\u2013';
     }
+    if (accEl) {
+      accEl.textContent = hasAccuracy
+        ? (data.dirSigmaRad * 180 / Math.PI).toFixed(1).replace('.', ',') + '°'
+        : '';
+    }
+    // Genauigkeitsblock nur zeigen, wenn eine Genauigkeit vorliegt
+    if (accBox) accBox.style.display = hasAccuracy ? 'flex' : 'none';
   }
 
   function createCalibrationButton() {
@@ -766,9 +769,9 @@
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
       (result.dirSigmaRad !== undefined
-        ? '<div class="calib-axis">Richtungsgenauigkeit (1σ): ' +
-          (result.dirSigmaRad * 1000).toFixed(1) + ' mrad ≈ ' +
-          (result.dirSigmaRad * 180 / Math.PI).toFixed(2) + '°</div>'
+        ? '<div class="calib-axis">Genauigkeit (1σ):</div>' +
+          '<div class="calib-axis">' +
+          (result.dirSigmaRad * 180 / Math.PI).toFixed(1).replace('.', ',') + '°</div>'
         : '') +
       '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';
     document.getElementById('calib-done').addEventListener('click', () => {

@@ -249,7 +249,10 @@
       '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
       '<span class="calib-last-row">' +
         '<span class="calib-last-value" id="calib-last-value"></span>' +
-        '<span class="calib-last-value" id="calib-accuracy-value"></span>' +
+        '<span class="calib-accuracy" id="calib-accuracy" style="display:none">' +
+          '<span class="calib-last-label">Genauigkeit (1σ):</span>' +
+          '<span class="calib-last-value" id="calib-accuracy-value"></span>' +
+        '</span>' +
       '</span>';
     calibRow.appendChild(lastCalib);
     app.appendChild(calibRow);

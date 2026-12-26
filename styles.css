@@ -272,6 +272,12 @@ body {
   gap: 10px;
 }
 
+.calib-accuracy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .calibration-btn {
   appearance: none;
   -webkit-appearance: none;
