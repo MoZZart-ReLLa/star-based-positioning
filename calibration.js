@@ -769,8 +769,7 @@
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
       (result.dirSigmaRad !== undefined
-        ? '<div class="calib-axis">Genauigkeit (1σ):</div>' +
-          '<div class="calib-axis">' +
+        ? '<div class="calib-axis">Genauigkeit (1σ): ' +
           (result.dirSigmaRad * 180 / Math.PI).toFixed(1).replace('.', ',') + '°</div>'
         : '') +
       '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';

@@ -415,6 +415,11 @@ body {
   background: var(--accent-hover);
 }
 
+/* Mehr Abstand zwischen Genauigkeitsangabe und Speichern-Button */
+#calib-done {
+  margin-top: 24px;
+}
+
 .calib-msg {
   font-size: 13px;
   color: #dc2626;
