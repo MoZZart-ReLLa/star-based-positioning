@@ -475,7 +475,15 @@
   function computeCalibration(measurements) {
     // --- Vorgabewerte (an die lokalen Gegebenheiten anpassen) ---
     const g_lokal = 9.81;        // lokale Schwere [m/s²]
-    const sigma_a = 0.05;       // Ausrichtgenauigkeit der Lagen [g] (50 mrad)
+    // Ausrichtgenauigkeit je Lage [g]: Lagen ohne hervorstehende Kamera
+    // oder Knoepfe liegen eben und genau (klein); Lagen auf der Kamera
+    // (Display oben) oder auf den Seitenknoepfen kippen staerker (gross).
+    const sigma_aGenau = 0.005;  // 5 mrad: -Z Display unten, +Y Kopf, -Y Stehen
+    const sigma_aGross = 0.04;   // 40 mrad: +Z Display oben, -X/+X Seiten
+    const SIGMA_A = {
+      '+Z': sigma_aGross, '-X': sigma_aGross, '+X': sigma_aGross,
+      '-Z': sigma_aGenau, '+Y': sigma_aGenau, '-Y': sigma_aGenau,
+    };
     const sigma_sDefault = 0.098; // Sensorrauschen [m/s²], falls std fehlt (10 mg)
 
     // Nominal-Stuetzstellen der sechs Lagen (Einheitsvektoren in g)
@@ -497,7 +505,7 @@
         const s = m.std ? Math.abs(m.std[c]) : 0;
         const sigma = s > 0 ? s : sigma_sDefault;
         qS.push(sigma * sigma);
-        qA.push(sigma_a * sigma_a);
+        qA.push(SIGMA_A[k] * SIGMA_A[k]);
       });
     });
 
