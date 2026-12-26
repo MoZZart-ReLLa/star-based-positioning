@@ -525,7 +525,48 @@
   //   Rueckgabe null/undefined bricht die Kalibrierung mit Hinweis ab.
   // ---------------------------------------------------------------------------
   function computeCalibration(measurements) {
+    // ===================================================================
+    // SCHRITT 1: measurements in einzelne Bestandteile zerlegen
+    // (diese Zeilen kannst du stehen lassen und direkt weiterverwenden)
+    // ===================================================================
+
+    // measurements ist ein Objekt (ein beschrifteter Container).
+    // Auf einen Eintrag greift man mit eckigen Klammern und dem
+    // Schluessel als Text zu, z. B. measurements['+X'].
+    // (Mit Punktschreibweise ginge das hier nicht, weil die Schluessel
+    // Sonderzeichen wie '+' enthalten.)
+    // Die sechs Lagen werden hier in eigene Variablen gelegt:
+    const xp = measurements['+X']; // Lage +X
+    const xm = measurements['-X']; // Lage -X (Gegenrichtung zu +X)
+    const yp = measurements['+Y']; // Lage +Y
+    const ym = measurements['-Y']; // Lage -Y
+    const zp = measurements['+Z']; // Lage +Z (z. B. Display nach oben)
+    const zm = measurements['-Z']; // Lage -Z (Gegenrichtung zu +Z)
+
+    // Jede dieser Variablen ist wieder ein Objekt mit Feldern.
+    // Auf die Felder greift man mit einem Punkt zu, z. B. xp.x:
+    //
+    //   xp.x, xp.y, xp.z   Mittelwerte der Kanaele x/y/z in m/s² (Zahlen)
+    //   xp.std.x, std.y, std.z  Standardfehler des Mittelwerts je Kanal
+    //   xp.n               Anzahl der Samples hinter dem Mittelwert
+    //
+    // Beispiele (alles Zahlen, mit denen man direkt rechnen kann):
+    //   const wert = xp.x;               // x-Mittelwert der Lage +X
+    //   const fehler = xp.std.x;         // zugehoeriger Standardfehler
+    //   const anzahl = xp.n;             // Sample-Anzahl
+    //   const diff = xp.x - xm.x;        // Differenz zweier Lagen im x-Kanal
+    //   const betrag = Math.sqrt(xp.x * xp.x + xp.y * xp.y + xp.z * xp.z);
+
+    // ===================================================================
+    // SCHRITT 2: HIER den eigenen Ausgleich einfuegen.
+    // Verfuegbar sind die sechs Variablen xp, xm, yp, ym, zp, zm.
+    // ===================================================================
+
     // TODO: eigenen Ausgleich hier einfuegen.
+
+
+    // Rueckgabe (Vertrag): { matrix: [[...], [...], [...]], vector: [t1, t2, t3] }
+    // Solange hier null steht, bricht die Kalibrierung mit Hinweis ab.
     return null;
   }
 
