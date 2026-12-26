@@ -712,7 +712,7 @@
     if (!body) return;
     body.innerHTML =
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen.</strong></p>' +
-      '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
+      '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';
     document.getElementById('calib-done').addEventListener('click', () => {
       saveCalibration(result);
       closeCalibrationModal();
