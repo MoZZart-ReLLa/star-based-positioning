@@ -484,7 +484,7 @@
   function computeCalibration(measurements) {
     // --- Vorgabewerte (an die lokalen Gegebenheiten anpassen) ---
     const g_lokal = 9.81;        // lokale Schwere [m/s²]
-    const sigma_a = 0.05;       // Ausrichtgenauigkeit der Lagen [g] (5 mrad)
+    const sigma_a = 0.05;       // Ausrichtgenauigkeit der Lagen [g] (50 mrad)
     const sigma_sDefault = 0.098; // Sensorrauschen [m/s²], falls std fehlt (10 mg)
 
     // Nominal-Stuetzstellen der sechs Lagen (Einheitsvektoren in g)
