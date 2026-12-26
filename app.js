@@ -53,7 +53,8 @@
   // ---------------------------------------------------------------------------
   // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren.
   // Der Ausgleich liegt in computeCalibration(measurements) (Gauß-Helmert
-  // nach dem 3-Achs-Kalibriermodell). Dessen Ergebnis wird im Cookie
+  // nach Hobiger Abschn. 29, mit fehlerbehafteten Stuetzstellen).
+  // Dessen Ergebnis wird im Cookie
   // gespeichert; applyCalibration() wendet es auf Rohwerte an:
   // korrigiert = matrix * roh + vector.
   // ---------------------------------------------------------------------------
@@ -496,45 +497,32 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Gauß-Helmert-Ausgleich nach dem 3-Achs-Kalibriermodell
-  //   y_k = M * a_k + b + e_k
-  // mit den sechs statischen Lagen. Als Referenzvektoren a_k dienen die
-  // Nominalrichtungen der Lagen als Einheitsvektoren (Laenge 1 in
-  // g-Einheiten); damit haben die korrigierten Werte direkt die Laenge ~1.
-  // Die Beobachtungen y_k gehen mit ihren Standardfehlern (std) als
-  // Gewichte ein. Das reine Ellipsoid-Modell (nur Betragsinformation)
-  // waere mit sechs Lagen unterbestimmt (6 Bedingungen, 9 Parameter);
-  // die Nominalrichtungen liefern die noetige Zusatzinformation.
+  // Gauß-Helmert-Ausgleich der 6-Lagen-Kalibrierung nach Hobiger, Kap. VI,
+  // Abschn. 29 (Gl. 29.1-29.19), Konvention A:
+  //   y_i = M a_i + b,  M untere Dreiecksmatrix mit positiver Diagonale
+  // Unbekannte (9):  xi = [mxx, myx, myy, mzx, mzy, mzz, bx, by, bz]
+  // Beobachtungen (36): 18 Sensorwerte y [m/s²] + 18 Stuetzstellen a [g]
+  // Bedingungen (18):  f_i = y_i - e_y_i - (M (a_i - e_a_i) + b) = 0
+  // Freiheitsgrade: 18 - 9 = 9
   //
-  // Pro Ausgangskanal i wird das GH-Problem mit den Bedingungen
-  //   f_k(v, theta_i) = y_ki + v_k - (m_ix a_xk + m_iy a_yk + m_iz a_zk + b_i) = 0
-  // geloest (theta_i = [m_ix, m_iy, m_iz, b_i]). Mit A = I, B = -X und
-  // Q = diag(sigma^2) lauten die GH-Normalgleichungen
-  //   S = A Q A' = Q,  N = B' S^-1 B = X' P X  (P = Q^-1)
-  //   w = l - X theta,  dtheta = N^-1 X' P w,  theta += dtheta
-  // Da das Modell linear in den Parametern ist, bleibt N konstant und das
-  // Verfahren konvergiert nach einem Schritt. Kanaluebergreifende
-  // Korrelationen werden vernachlaessigt (P diagonal).
+  // Input: measurements — { '+X': {x,y,z,std:{x,y,z},n}, '-X': {...}, ... }
+  //   x/y/z: Mittelwerte in m/s²; std: Standardfehler des Mittelwerts je
+  //   Kanal, dient als sigma_s; n: Sample-Anzahl.
   //
-  // Input: measurements — Objekt mit den sechs gemittelten Messwerten,
-  //   verschluesselt nach dominanter Achse + Vorzeichen:
-  //   {
-  //     '+X': { x, y, z, std: { x, y, z }, n }, '-X': { ... }, ...
-  //   }
-  //   x/y/z: Mittelwerte in m/s² (Rohwerte inkl. Gravitation, Offset,
-  //          Skalierung, Fehlstellung).
-  //   std:   Standardabweichung des Mittelwerts (Standardfehler
-  //          sigma/sqrt(n)) je Komponente in m/s²; fehlt std oder ist es 0,
-  //          wird numerisch 1e-6 angesetzt.
-  //   n:     Anzahl der Samples, aus denen der Mittelwert gebildet wurde.
-  //
-  // Rueckgabe: { matrix: C, vector: d } mit C = M^-1 (3x3, zeilenweise) und
-  //   d = -C b (3x1), so dass applyCalibration() korrigiert = C * roh + d
-  //   rechnet. timestamp wird von finishCalibration() ergaenzt.
-  //   Rueckgabe null bricht die Kalibrierung mit Hinweis ab.
+  // Rueckgabe: { matrix: C, vector: d, sigma0, xiStd, iterations }
+  //   C = M^-1 (3x3, zeilenweise), d = -C b, so dass applyCalibration()
+  //   korrigiert = C * roh + d rechnet (Ergebnis in g-Einheiten, Laenge ~1).
+  //   sigma0: Standardabweichung der Gewichtseinheit a posteriori (Soll ~1)
+  //   xiStd:  Standardabweichungen der neun Parameter
+  //   null bricht die Kalibrierung mit Hinweis ab.
   // ---------------------------------------------------------------------------
   function computeCalibration(measurements) {
-    // Nominalreferenzen der sechs Lagen (Einheitsvektoren in g-Einheiten)
+    // --- Vorgabewerte (an die lokalen Gegebenheiten anpassen) ---
+    const g_lokal = 9.81;        // lokale Schwere [m/s²]
+    const sigma_a = 0.005;       // Ausrichtgenauigkeit der Lagen [g] (5 mrad)
+    const sigma_sDefault = 0.098; // Sensorrauschen [m/s²], falls std fehlt (10 mg)
+
+    // Nominal-Stuetzstellen der sechs Lagen (Einheitsvektoren in g)
     const REF = {
       '+X': [1, 0, 0], '-X': [-1, 0, 0],
       '+Y': [0, 1, 0], '-Y': [0, -1, 0],
@@ -542,6 +530,20 @@
     };
     const keys = Object.keys(REF);
     if (!keys.every((k) => measurements[k])) return null;
+
+    // Beobachtungsvektoren y, a (je 18) und Varianzen qS, qA (je 18)
+    const y = [], a = [], qS = [], qA = [];
+    keys.forEach((k) => {
+      const m = measurements[k];
+      ['x', 'y', 'z'].forEach((c, j) => {
+        y.push(m[c]);
+        a.push(REF[k][j]);
+        const s = m.std ? Math.abs(m.std[c]) : 0;
+        const sigma = s > 0 ? s : sigma_sDefault;
+        qS.push(sigma * sigma);
+        qA.push(sigma_a * sigma_a);
+      });
+    });
 
     // --- Matrix-Hilfsfunktionen ---
     // invert: Gauss-Jordan mit Spaltenpivotisierung; null bei Singularitaet
@@ -577,53 +579,104 @@
           for (let k = 0; k < p; k++) C[i][j] += A[i][k] * B[k][j];
       return C;
     }
-
-    // --- Gauß-Helmert pro Ausgangskanal ---
-    const Mmat = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-    const bvec = [0, 0, 0];
-
-    for (let i = 0; i < 3; i++) {
-      const comp = ['x', 'y', 'z'][i];
-      // Beobachtungen l und Varianzen aus den Standardfehlern
-      const l = keys.map((k) => measurements[k][comp]);
-      const sigma2 = keys.map((k) => {
-        const s = measurements[k].std ? Math.abs(measurements[k].std[comp]) : 0;
-        const sigma = Math.max(s, 1e-6); // numerischer Schutz bei std = 0/fehlt
-        return sigma * sigma;
-      });
-      // Designmatrix X (6x4): [a_x, a_y, a_z, 1] je Lage
-      const X = keys.map((k) => REF[k].slice().concat([1]));
-
-      const P = sigma2.map((s) => 1 / s);
-      const Xt = transpose(X);
-      const XtP = Xt.map((row) => row.map((v, k) => v * P[k]));
-      const N = multiply(XtP, X); // N = X' P X (4x4)
-      const Ninv = invert(N);
-      if (!Ninv) return null;
-
-      let theta = [0, 0, 0, 0];
-      for (let iter = 0; iter < 10; iter++) {
-        const w = l.map((lv, k) =>
-          lv - X[k][0] * theta[0] - X[k][1] * theta[1] - X[k][2] * theta[2] - theta[3]);
-        const XtPw = XtP.map((row) => row.reduce((acc, v, k) => acc + v * w[k], 0));
-        const dtheta = Ninv.map((row) =>
-          row.reduce((acc, v, j) => acc + v * XtPw[j], 0));
-        theta = theta.map((t, j) => t + dtheta[j]);
-        const norm = Math.sqrt(dtheta.reduce((acc, v) => acc + v * v, 0));
-        if (norm < 1e-12) break;
-      }
-
-      Mmat[i][0] = theta[0]; Mmat[i][1] = theta[1]; Mmat[i][2] = theta[2];
-      bvec[i] = theta[3];
+    function matVec(A, v) {
+      return A.map((row) => row.reduce((acc, val, j) => acc + val * v[j], 0));
     }
 
-    // --- Korrekturtransformation: C = M^-1, d = -C b ---
-    const C = invert(Mmat);
-    if (!C) return null;
-    const d = C.map((row) =>
-      -(row[0] * bvec[0] + row[1] * bvec[1] + row[2] * bvec[2]));
+    // --- Iteration nach Abschn. 10 ---
+    let xi = [g_lokal, 0, g_lokal, 0, 0, g_lokal, 0, 0, 0]; // idealer Sensor
+    let e0 = new Array(36).fill(0);                          // [e_y; e_a]
+    let Ninv = null, eHat = e0, iterations = 0;
 
-    return { matrix: C, vector: d };
+    for (let iter = 0; iter < 20; iter++) {
+      iterations = iter + 1;
+      const M0 = [
+        [xi[0], 0, 0],
+        [xi[1], xi[2], 0],
+        [xi[3], xi[4], xi[5]],
+      ];
+      const b0 = [xi[6], xi[7], xi[8]];
+
+      // A (18x9) nach Gl. (29.6) und Widerspruch w nach Gl. (29.5)
+      const A = Array.from({ length: 18 }, () => new Array(9).fill(0));
+      const w = new Array(18).fill(0);
+      for (let i = 0; i < 6; i++) {
+        const aBar = [0, 1, 2].map((j) => a[3 * i + j] - e0[18 + 3 * i + j]);
+        A[3 * i][0] = -aBar[0]; A[3 * i][6] = -1;
+        A[3 * i + 1][1] = -aBar[0]; A[3 * i + 1][2] = -aBar[1]; A[3 * i + 1][7] = -1;
+        A[3 * i + 2][3] = -aBar[0]; A[3 * i + 2][4] = -aBar[1];
+        A[3 * i + 2][5] = -aBar[2]; A[3 * i + 2][8] = -1;
+        const pred = matVec(M0, [a[3 * i], a[3 * i + 1], a[3 * i + 2]]);
+        for (let j = 0; j < 3; j++) w[3 * i + j] = y[3 * i + j] - (pred[j] + b0[j]);
+      }
+
+      // M̄ = B Q B' = diag(qS) + sigma_a² * blockdiag(M0 M0')
+      // (B = [I18 | -kron(I6,M0)] nach Gl. 29.4, qA = sigma_a² konstant)
+      const M0M0t = multiply(M0, transpose(M0));
+      const BQB = Array.from({ length: 18 }, () => new Array(18).fill(0));
+      for (let r = 0; r < 18; r++) BQB[r][r] = qS[r];
+      for (let i = 0; i < 6; i++) {
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            BQB[3 * i + r][3 * i + c] += qA[3 * i] * M0M0t[r][c];
+          }
+        }
+      }
+      const BQBI = invert(BQB);
+      if (!BQBI) return null;
+
+      // Loesung Gl. (29.17)-(29.19)
+      const AtBQBI = multiply(transpose(A), BQBI);
+      const N = multiply(AtBQBI, A);            // A' M̄^-1 A (9x9)
+      Ninv = invert(N);
+      if (!Ninv) return null;
+      const dxi = matVec(Ninv, matVec(AtBQBI, w)).map((v) => -v);
+      const Adxi = matVec(A, dxi);
+      const lambda = matVec(BQBI, w.map((v, r) => v + Adxi[r]));
+
+      // e_hat = Q B' lambda  mit  B' lambda = [lambda; -blockdiag(M0') lambda]
+      const eHatNew = new Array(36).fill(0);
+      for (let r = 0; r < 18; r++) eHatNew[r] = qS[r] * lambda[r];   // e_y
+      const M0t = transpose(M0);
+      for (let i = 0; i < 6; i++) {
+        const mtLam = matVec(M0t, [lambda[3 * i], lambda[3 * i + 1], lambda[3 * i + 2]]);
+        for (let j = 0; j < 3; j++) {
+          eHatNew[18 + 3 * i + j] = qA[3 * i + j] * (-mtLam[j]);     // e_a
+        }
+      }
+
+      // Aktualisieren und Abbruch pruefen (Abschn. 10, Schritt 3/4)
+      const normDxi = Math.sqrt(dxi.reduce((acc, v) => acc + v * v, 0));
+      const normDe = Math.sqrt(eHatNew.reduce(
+        (acc, v, j) => acc + (v - e0[j]) * (v - e0[j]), 0));
+      xi = xi.map((v, j) => v + dxi[j]);
+      e0 = eHatNew;
+      eHat = eHatNew;
+      if (normDxi < 1e-10 && normDe < 1e-10) break;
+    }
+
+    // --- Ergebnis: Parameter und Korrekturtransformation ---
+    const M = [
+      [xi[0], 0, 0],
+      [xi[1], xi[2], 0],
+      [xi[3], xi[4], xi[5]],
+    ];
+    const b = [xi[6], xi[7], xi[8]];
+    const C = invert(M);
+    if (!C) return null;
+    const d = C.map((row) => -(row[0] * b[0] + row[1] * b[1] + row[2] * b[2]));
+
+    // Guete nach Abschn. 11: sigma0 a posteriori und Parametergenauigkeiten
+    const f = 9; // Freiheitsgrade
+    let ePe = 0;
+    for (let j = 0; j < 18; j++) ePe += (eHat[j] * eHat[j]) / qS[j];
+    for (let j = 0; j < 18; j++) ePe += (eHat[18 + j] * eHat[18 + j]) / qA[j];
+    const sigma0 = Math.sqrt(ePe / f);
+    const xiStd = Ninv
+      ? Ninv.map((row, j) => sigma0 * Math.sqrt(Math.abs(row[j])))
+      : null;
+
+    return { matrix: C, vector: d, sigma0: sigma0, xiStd: xiStd, iterations: iterations };
   }
 
   function finishCalibration() {
@@ -712,6 +765,10 @@
       matrixHtml +
       '<div class="calib-g">Vektor (3×1):</div>' +
       '<div class="calib-axis">[' + result.vector.join(', ') + ']</div>' +
+      (result.sigma0 !== undefined
+        ? '<div class="calib-axis">σ₀ a posteriori: ' + result.sigma0.toFixed(3) +
+          ' (Soll ≈ 1, Freiheitsgrade 9)</div>'
+        : '') +
       '<div class="calib-axis">korrigiert = matrix · roh + vector</div>' +
       '<button type="button" class="calib-action primary" id="calib-done">Fertig</button>';
     document.getElementById('calib-done').addEventListener('click', closeCalibrationModal);
