@@ -381,9 +381,6 @@
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.id = 'calibration-modal';
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) closeCalibrationModal();
-    });
 
     const modal = document.createElement('div');
     modal.className = 'modal';
@@ -402,19 +399,13 @@
 
     const closeBtn = modal.querySelector('.modal-close');
     if (closeBtn) closeBtn.addEventListener('click', closeCalibrationModal);
-    document.addEventListener('keydown', onCalibrationEsc);
   }
 
   function closeCalibrationModal() {
     const existing = document.getElementById('calibration-modal');
     if (existing) existing.remove();
-    document.removeEventListener('keydown', onCalibrationEsc);
     window.removeEventListener('devicemotion', onDeviceMotion);
     stopCalibrationMonitor();
-  }
-
-  function onCalibrationEsc(e) {
-    if (e.key === 'Escape') closeCalibrationModal();
   }
 
   function renderCalibrationStep() {
