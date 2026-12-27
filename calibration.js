@@ -692,11 +692,17 @@
     // Repräsentativ: mittlere transversale Varianz beider Kippachsen.
     const dirSigmaRad = Math.sqrt(Math.max((SUMa[0][0] + SUMa[1][1]) / 2, 0));
 
+    // Aus dem Ausgleich geschaetzte Schwere: Mittel der Diagonale von M
+    // (m/s² bei dimensionslosen Stuetzstellen in g). Enthält neben der
+    // wahren Schwere auch die Skalenfehler der drei Kanaele.
+    const gMeasured = (xi[0] + xi[2] + xi[5]) / 3;
+
     return {
       matrix: C, vector: d, sigma0: sigma0, xiStd: xiStd, iterations: iterations,
       dirSigmaRad: dirSigmaRad,
       dirSigma95Rad: 2.45 * dirSigmaRad, // 95 %-Richtungsfehler (Rayleigh, chi2_2 = 5.99)
       SUMaDiag: [SUMa[0][0], SUMa[1][1], SUMa[2][2]],
+      gMeasured: gMeasured,
     };
   }
 
@@ -771,6 +777,10 @@
       (result.dirSigmaRad !== undefined
         ? '<div class="calib-axis">Genauigkeit (1σ): ' +
           (result.dirSigmaRad * 180 / Math.PI).toFixed(4).replace('.', ',') + '°</div>'
+        : '') +
+      (result.gMeasured !== undefined
+        ? '<div class="calib-axis">Schwere: ' +
+          result.gMeasured.toFixed(4).replace('.', ',') + ' m/s²</div>'
         : '') +
       '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';
     document.getElementById('calib-done').addEventListener('click', () => {
