@@ -134,11 +134,14 @@ class PwaTests(unittest.TestCase):
         self.assertIn("facingMode: { ideal: 'environment' }", camera)
         self.assertIn('function captureImage()', camera)
         self.assertIn('getLastCapture', camera)
+        self.assertIn('camera-shutter-core', camera)
+        self.assertNotIn('camera-title', camera)
         self.assertIn('height: 100dvh', styles)
         self.assertIn('env(safe-area-inset-top)', styles)
         self.assertIn('env(safe-area-inset-bottom)', styles)
         self.assertIn('object-fit: cover', styles)
         self.assertIn('object-fit: contain', styles)
+        self.assertIn('border: 2px solid #ffffff', styles)
 
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:

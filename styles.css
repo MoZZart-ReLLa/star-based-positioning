@@ -541,14 +541,10 @@ body {
   left: 0;
   right: 0;
   z-index: 3;
+  justify-content: flex-end;
   margin: 0;
   padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 16px) 12px calc(env(safe-area-inset-left) + 16px);
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
-}
-
-.camera-modal .modal-title {
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
 .camera-modal .modal-close {
@@ -654,15 +650,35 @@ body {
   cursor: pointer;
 }
 
-.camera-action.primary {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #000000;
-  font-weight: 600;
+.camera-action.camera-shutter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  min-width: 72px;
+  max-width: 72px;
+  height: 72px;
+  padding: 5px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: transparent;
 }
 
-.camera-action.primary:hover {
+.camera-shutter-core {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: background 0.15s ease;
+}
+
+.camera-action.camera-shutter:not(:disabled):hover .camera-shutter-core {
   background: #e5e7eb;
+}
+
+.camera-action.camera-shutter:focus-visible {
+  outline-offset: 4px;
 }
 
 .camera-action:focus-visible {

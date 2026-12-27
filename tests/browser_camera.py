@@ -224,6 +224,42 @@ def run_test():
             print('1. Kamera öffnet randlos im Vollbild über getUserMedia:', ready)
             print('   Vollbild-Geometrie:', layout)
 
+            shutter = client.execute("""
+              const button = document.getElementById('camera-capture');
+              const core = button.querySelector('.camera-shutter-core');
+              const style = getComputedStyle(button);
+              const coreStyle = getComputedStyle(core);
+              const rect = button.getBoundingClientRect();
+              return {
+                titleRemoved: !document.getElementById('camera-title') &&
+                  !document.querySelector('.camera-modal .modal-title'),
+                dialogLabel: document.querySelector('.camera-modal').getAttribute('aria-label'),
+                headerJustify: getComputedStyle(document.querySelector('.camera-modal .modal-header')).justifyContent,
+                text: button.textContent.trim(),
+                ariaLabel: button.getAttribute('aria-label'),
+                width: rect.width,
+                height: rect.height,
+                coreWidth: core.getBoundingClientRect().width,
+                borderWidth: style.borderTopWidth,
+                borderColor: style.borderTopColor,
+                borderRadius: style.borderRadius,
+                padding: style.padding,
+                coreColor: coreStyle.backgroundColor,
+                coreRadius: coreStyle.borderRadius,
+              };
+            """)
+            assert shutter['titleRemoved'] and shutter['dialogLabel'] == 'Kamera', shutter
+            assert shutter['headerJustify'] == 'flex-end', shutter
+            assert shutter['text'] == '' and shutter['ariaLabel'] == 'Bild aufnehmen', shutter
+            assert shutter['width'] == 72 and shutter['height'] == 72, shutter
+            assert 0 < shutter['coreWidth'] < shutter['width'], shutter
+            assert shutter['borderWidth'] == '2px', shutter
+            assert shutter['borderColor'] == 'rgb(255, 255, 255)', shutter
+            assert shutter['borderRadius'] == '50%' and shutter['coreRadius'] == '50%', shutter
+            assert shutter['padding'] == '5px', shutter
+            assert shutter['coreColor'] == 'rgb(255, 255, 255)', shutter
+            print('   Titel entfernt; weißer Kreis mit dünnem Außenring:', shutter)
+
             client.execute("document.getElementById('camera-capture').click();")
             captured = wait_for_capture(client)
             assert captured['width'] > 0 and captured['height'] > 0, captured

@@ -234,10 +234,9 @@
     modal.className = 'modal camera-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-labelledby', 'camera-title');
+    modal.setAttribute('aria-label', 'Kamera');
     modal.innerHTML =
       '<div class="modal-header">' +
-        '<h2 class="modal-title" id="camera-title">Sternhimmel fotografieren</h2>' +
         '<button type="button" class="modal-close" id="camera-close" aria-label="Kamera schließen">&times;</button>' +
       '</div>' +
       '<div class="camera-stage">' +
@@ -247,7 +246,9 @@
       '<div class="camera-controls">' +
         '<p class="camera-status" id="camera-status" role="status" aria-live="polite"></p>' +
         '<p class="camera-error" id="camera-error" role="alert" hidden></p>' +
-        '<button type="button" class="camera-action primary" id="camera-capture" disabled>Bild aufnehmen</button>' +
+        '<button type="button" class="camera-action camera-shutter" id="camera-capture" aria-label="Bild aufnehmen" disabled>' +
+          '<span class="camera-shutter-core" aria-hidden="true"></span>' +
+        '</button>' +
         '<button type="button" class="camera-action" id="camera-retake" hidden>Neues Bild</button>' +
       '</div>';
 
