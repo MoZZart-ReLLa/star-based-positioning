@@ -81,6 +81,7 @@ def wait_for_capture(client, expected_count):
             previewAbsent: !document.getElementById('camera-preview'),
             videoVisible: !video.hidden && video.srcObject !== null,
             shutterReady: !shutter.hidden && !shutter.disabled,
+            feedbackClass: shutter.classList.contains('is-capturing'),
             retakeHidden: document.getElementById('camera-retake').hidden,
             status: document.getElementById('camera-status').textContent,
           });
@@ -287,6 +288,7 @@ def run_test():
             assert captured['dataUrlLength'] > 1000, captured
             assert captured['previewAbsent'] and captured['videoVisible'], captured
             assert captured['shutterReady'] and captured['retakeHidden'], captured
+            assert captured['feedbackClass'], captured
             tracks_live = client.execute("""
               return window.__lastCameraStream.getTracks().every((track) => track.readyState === 'live');
             """)
@@ -296,11 +298,38 @@ def run_test():
                 key: value for key, value in captured.items() if key != 'timestamp'
             })
 
-            client.execute("document.getElementById('camera-capture').click();")
+            feedback = client.execute("""
+              const button = document.getElementById('camera-capture');
+              button.click();
+              const animation = button.getAnimations().find(
+                (item) => item.animationName === 'camera-shutter-feedback'
+              );
+              if (!animation) return { found: false };
+              animation.pause();
+              animation.currentTime = 0;
+              const darkOpacity = Number(getComputedStyle(button).opacity);
+              animation.currentTime = 260;
+              const restoredOpacity = Number(getComputedStyle(button).opacity);
+              const duration = animation.effect.getTiming().duration;
+              animation.cancel();
+              return {
+                found: true,
+                duration: duration,
+                darkOpacity: darkOpacity,
+                restoredOpacity: restoredOpacity,
+              };
+            """)
+            assert feedback['found'], feedback
+            assert feedback['duration'] == 260, feedback
+            assert feedback['darkOpacity'] <= 0.3, feedback
+            assert feedback['restoredOpacity'] >= 0.95, feedback
+            print('   Auslöser-Feedback: 25 % Deckkraft bei 0 ms, wieder voll deckend bei 260 ms:', feedback)
+
             second = wait_for_capture(client, 2)
             assert second['captureCount'] == 2 and second['latestMatches'], second
             assert second['previewAbsent'] and second['videoVisible'], second
             assert second['shutterReady'] and second['retakeHidden'], second
+            assert second['feedbackClass'], second
             assert client.execute('return window.__cameraRequests.length;') == 1
             same_stream = client.execute(
                 'return window.__lastCameraStream === window.__firstCameraStream;'

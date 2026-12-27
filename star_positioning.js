@@ -178,6 +178,13 @@
       .catch((error) => handleStreamFailure(error, request));
   }
 
+  function showCaptureFeedback(button) {
+    // Klasse neu setzen, damit auch schnelle Folgeaufnahmen die Animation erneut starten.
+    button.classList.remove('is-capturing');
+    void button.offsetWidth;
+    button.classList.add('is-capturing');
+  }
+
   function captureImage() {
     clearError();
     if (!stream || !video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
@@ -206,6 +213,7 @@
       const capture = document.getElementById('camera-capture');
       capture.hidden = false;
       capture.disabled = false;
+      showCaptureFeedback(capture);
       const retry = document.getElementById('camera-retake');
       retry.hidden = true;
       setStatus('Bild aufgenommen. Die Kamera bleibt für das nächste Bild aktiv.');

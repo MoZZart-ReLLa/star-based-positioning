@@ -134,6 +134,7 @@ class PwaTests(unittest.TestCase):
         self.assertIn("facingMode: { ideal: 'environment' }", camera)
         self.assertIn('function captureImage()', camera)
         self.assertIn('getLastCapture', camera)
+        self.assertIn('showCaptureFeedback(capture)', camera)
         self.assertIn('camera-shutter-core', camera)
         self.assertNotIn('camera-title', camera)
         self.assertIn('height: 100dvh', styles)
@@ -144,6 +145,8 @@ class PwaTests(unittest.TestCase):
         self.assertNotIn('.camera-preview', styles)
         self.assertIn('Die Kamera bleibt für das nächste Bild aktiv', camera)
         self.assertIn('border: 2px solid #ffffff', styles)
+        self.assertIn('@keyframes camera-shutter-feedback', styles)
+        self.assertIn('opacity: 0.25', styles)
 
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:

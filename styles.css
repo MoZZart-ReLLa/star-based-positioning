@@ -655,6 +655,23 @@ body {
   background: transparent;
 }
 
+.camera-action.camera-shutter:active {
+  opacity: 0.25;
+}
+
+.camera-action.camera-shutter.is-capturing {
+  animation: camera-shutter-feedback 260ms ease-out;
+}
+
+@keyframes camera-shutter-feedback {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .camera-shutter-core {
   display: block;
   width: 100%;
