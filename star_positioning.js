@@ -10,6 +10,9 @@
 
   const MAX_RAW_MOTION_AGE_MS = 1000;
   const MAX_RAW_MOTION_CLOCK_SKEW_MS = 100;
+  const MOTION_HISTORY_MS = 5000;
+  const MAX_INTERPOLATION_GAP_MS = 250;
+  const CAPTURE_TIMEOUT_MS = 1500;
   const READY_CHECK_INTERVAL_MS = 500;
 
   let activeRequest = 0;
@@ -20,6 +23,8 @@
   let previousBodyOverflow = null;
   let captures = [];
   let rawMotionSample = null;
+  let rawMotionSamples = [];
+  let pendingCapture = null;
   let motionError = null;
   let motionPermissionState = 'idle';
   let motionListening = false;
@@ -102,6 +107,7 @@
       readinessTimer = null;
     }
     rawMotionSample = null;
+    rawMotionSamples = [];
     motionError = null;
     motionPermissionState = 'idle';
     captureReady = false;
@@ -110,6 +116,7 @@
   function closeCamera() {
     // Ein später eintreffender Stream einer abgebrochenen Anfrage wird verworfen.
     activeRequest += 1;
+    cancelPendingCapture();
     stopStream();
     stopMotionUpdates();
     if (overlay) {
@@ -142,6 +149,7 @@
   function handleStreamFailure(error, request) {
     if (request !== activeRequest) return;
     captureReady = false;
+    cancelPendingCapture();
     stopStream();
     const capture = document.getElementById('camera-capture');
     if (capture) {
@@ -172,7 +180,8 @@
     const ready = videoReady && !motionError && freshRawMotion() !== null;
     const changed = ready !== captureReady;
     captureReady = ready;
-    capture.disabled = !ready;
+    capture.disabled = !ready || pendingCapture !== null;
+    if (pendingCapture) return;
 
     if (ready) {
       if (changed) {
@@ -188,8 +197,7 @@
     }
   }
 
-  function rawMotionEventTimestamp(event) {
-    const timestamp = event.timeStamp;
+  function normalizeHighResTimestamp(timestamp) {
     if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
       return null;
     }
@@ -204,6 +212,10 @@
       }
     }
     return null;
+  }
+
+  function rawMotionEventTimestamp(event) {
+    return normalizeHighResTimestamp(event.timeStamp);
   }
 
   function onRawDeviceMotion(event) {
@@ -227,6 +239,10 @@
       z: acceleration.z,
       timestamp: Math.min(timestamp, now),
     };
+    rawMotionSamples.push(rawMotionSample);
+    const cutoff = now - MOTION_HISTORY_MS;
+    rawMotionSamples = rawMotionSamples.filter((sample) => sample.timestamp >= cutoff);
+    if (pendingCapture) tryCompleteCapture(pendingCapture);
     updateCaptureReadiness();
   }
 
@@ -237,6 +253,7 @@
     captureReady = false;
     stopMotionListener();
     activeRequest += 1;
+    cancelPendingCapture();
     stopStream();
     const capture = document.getElementById('camera-capture');
     if (capture) {
@@ -254,6 +271,7 @@
 
   function startMotionUpdates(request) {
     rawMotionSample = null;
+    rawMotionSamples = [];
     motionError = null;
     captureReady = false;
     stopMotionListener();
@@ -358,6 +376,7 @@
   }
 
   function startCameraAndMotion() {
+    cancelPendingCapture();
     const request = ++activeRequest;
     startMotionUpdates(request);
     requestCamera(request);
@@ -380,10 +399,136 @@
     if (counter) counter.textContent = captureCounterText();
   }
 
-  function captureImage() {
-    clearError();
-    if (!stream || !video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-      showError('Das Kamerabild ist noch nicht bereit. Bitte warte einen Moment und versuche es erneut.');
+  function copyMotionSample(sample) {
+    return Object.assign({}, sample);
+  }
+
+  function pendingIsCurrent(pending) {
+    return pendingCapture === pending && pending.request === activeRequest;
+  }
+
+  function clearPendingWait(pending) {
+    if (pending.timeoutId !== null) {
+      clearTimeout(pending.timeoutId);
+      pending.timeoutId = null;
+    }
+    if (pending.frameCallbackId !== null && video &&
+        typeof video.cancelVideoFrameCallback === 'function') {
+      video.cancelVideoFrameCallback(pending.frameCallbackId);
+    }
+    pending.frameCallbackId = null;
+  }
+
+  function cancelPendingCapture() {
+    const pending = pendingCapture;
+    if (!pending) return;
+    pendingCapture = null;
+    clearPendingWait(pending);
+  }
+
+  function failPendingCapture(pending, message) {
+    if (!pendingIsCurrent(pending)) return;
+    pendingCapture = null;
+    clearPendingWait(pending);
+    updateCaptureReadiness();
+    showError(message);
+    setStatus('Aufnahme nicht gespeichert.');
+  }
+
+  function interpolateMotionSamples(samples, frameTimestamp) {
+    let before = null;
+    let after = null;
+    samples.forEach((sample) => {
+      if (sample.timestamp <= frameTimestamp &&
+          (!before || sample.timestamp > before.timestamp)) before = sample;
+      if (sample.timestamp >= frameTimestamp &&
+          (!after || sample.timestamp < after.timestamp)) after = sample;
+    });
+    if (!before || !after) return null;
+
+    const gap = after.timestamp - before.timestamp;
+    if (gap < 0 || gap > MAX_INTERPOLATION_GAP_MS) return null;
+    const factor = gap === 0 ? 0 : (frameTimestamp - before.timestamp) / gap;
+    if (factor < 0 || factor > 1) return null;
+    const nearest = frameTimestamp - before.timestamp <= after.timestamp - frameTimestamp
+      ? before
+      : after;
+
+    return {
+      before: before,
+      after: after,
+      nearest: nearest,
+      factor: factor,
+      gap: gap,
+      value: {
+        x: before.x + (after.x - before.x) * factor,
+        y: before.y + (after.y - before.y) * factor,
+        z: before.z + (after.z - before.z) * factor,
+        timestamp: frameTimestamp,
+      },
+    };
+  }
+
+  function interpolationAtFrame(frameTimestamp) {
+    return interpolateMotionSamples(rawMotionSamples, frameTimestamp);
+  }
+
+  function tryCompleteCapture(pending) {
+    if (!pendingIsCurrent(pending) || !pending.frameData) return;
+    const frame = pending.frameData;
+    const bracket = interpolationAtFrame(frame.timestamp);
+    if (!bracket) return;
+
+    const now = Date.now();
+    if (now - bracket.before.timestamp > MAX_RAW_MOTION_AGE_MS ||
+        now - bracket.after.timestamp > MAX_RAW_MOTION_AGE_MS) {
+      failPendingCapture(pending, 'Die rohen Messwerte sind während der Aufnahme zu alt geworden. Das Bild wurde nicht gespeichert.');
+      return;
+    }
+
+    captures.push({
+      dataUrl: frame.dataUrl,
+      mimeType: 'image/jpeg',
+      width: frame.width,
+      height: frame.height,
+      timestamp: frame.timestamp,
+      frame: {
+        presentationTime: frame.presentationTime,
+        mediaTime: frame.mediaTime,
+        timestamp: frame.timestamp,
+        timeSource: 'requestVideoFrameCallback',
+      },
+      rawAcceleration: copyMotionSample(bracket.nearest),
+      rawMotionBracket: {
+        before: copyMotionSample(bracket.before),
+        after: copyMotionSample(bracket.after),
+      },
+      interpolatedAcceleration: copyMotionSample(bracket.value),
+      interpolationFactor: bracket.factor,
+      interpolationGapMs: bracket.gap,
+    });
+
+    pendingCapture = null;
+    clearPendingWait(pending);
+    updateCaptureCounter();
+    const capture = document.getElementById('camera-capture');
+    capture.hidden = false;
+    showCaptureFeedback(capture);
+    const retry = document.getElementById('camera-retake');
+    retry.hidden = true;
+    setStatus('Bild aufgenommen. Die Kamera bleibt für das nächste Bild aktiv.');
+    updateCaptureReadiness();
+  }
+
+  function onCaptureFrame(pending, now, metadata) {
+    if (!pendingIsCurrent(pending)) return;
+    pending.frameCallbackId = null;
+    const presentationTime = metadata && Number.isFinite(metadata.presentationTime)
+      ? metadata.presentationTime
+      : now;
+    const frameTimestamp = normalizeHighResTimestamp(presentationTime);
+    if (frameTimestamp === null) {
+      failPendingCapture(pending, 'Der Video-Frame besitzt keinen auswertbaren Zeitstempel. Das Bild wurde nicht gespeichert.');
       return;
     }
 
@@ -393,54 +538,61 @@
       canvas.height = video.videoHeight;
       const context = canvas.getContext('2d');
       if (!context) throw new Error('Canvas ist nicht verfügbar');
-      const rawAcceleration = freshRawMotion();
-      if (!rawAcceleration) {
-        const message = motionPermissionState === 'pending'
-          ? 'Die Berechtigung für Bewegung und Orientierung ist noch nicht entschieden. Das Bild wurde nicht gespeichert.'
-          : 'Es liegt kein aktueller roher Beschleunigungsmesswert vor. Das Bild wurde nicht gespeichert.';
-        showError(message);
-        updateCaptureReadiness();
-        return;
-      }
-
-      // Der Bildzeitstempel gehört zum Frame, nicht erst zur späteren JPEG-Kodierung.
-      const imageTimestamp = Date.now();
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
-      const captureAge = imageTimestamp - rawAcceleration.timestamp;
-      const storageAge = Date.now() - rawAcceleration.timestamp;
-      if (captureAge < 0 || captureAge > MAX_RAW_MOTION_AGE_MS ||
-          storageAge < 0 || storageAge > MAX_RAW_MOTION_AGE_MS) {
-        showError('Der rohe Messwert ist während der Aufnahme zu alt geworden. Das Bild wurde nicht gespeichert.');
-        updateCaptureReadiness();
-        return;
-      }
-
-      captures.push({
-        dataUrl: dataUrl,
-        mimeType: 'image/jpeg',
+      pending.frameData = {
+        dataUrl: canvas.toDataURL('image/jpeg', 0.95),
         width: canvas.width,
         height: canvas.height,
-        timestamp: imageTimestamp,
-        rawAcceleration: {
-          x: rawAcceleration.x,
-          y: rawAcceleration.y,
-          z: rawAcceleration.z,
-          timestamp: rawAcceleration.timestamp,
-        },
-      });
-      updateCaptureCounter();
-
-      // Live-Vorschau und Stream bleiben für direkte Folgeaufnahmen aktiv.
-      const capture = document.getElementById('camera-capture');
-      capture.hidden = false;
-      showCaptureFeedback(capture);
-      const retry = document.getElementById('camera-retake');
-      retry.hidden = true;
-      setStatus('Bild aufgenommen. Die Kamera bleibt für das nächste Bild aktiv.');
-      updateCaptureReadiness();
+        timestamp: frameTimestamp,
+        presentationTime: presentationTime,
+        mediaTime: metadata && Number.isFinite(metadata.mediaTime) ? metadata.mediaTime : null,
+      };
+      tryCompleteCapture(pending);
     } catch (error) {
-      showError('Das Bild konnte nicht aufgenommen werden. Bitte versuche es erneut.');
+      failPendingCapture(pending, 'Das Bild konnte nicht aufgenommen werden. Bitte versuche es erneut.');
+    }
+  }
+
+  function captureImage() {
+    clearError();
+    if (pendingCapture) return;
+    if (!stream || !video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      showError('Das Kamerabild ist noch nicht bereit. Bitte warte einen Moment und versuche es erneut.');
+      return;
+    }
+    if (!freshRawMotion()) {
+      const message = motionPermissionState === 'pending'
+        ? 'Die Berechtigung für Bewegung und Orientierung ist noch nicht entschieden. Das Bild wurde nicht gespeichert.'
+        : 'Es liegt kein aktueller roher Beschleunigungsmesswert vor. Das Bild wurde nicht gespeichert.';
+      showError(message);
+      updateCaptureReadiness();
+      return;
+    }
+    if (typeof video.requestVideoFrameCallback !== 'function') {
+      showError('Dieser Browser liefert keine Frame-Zeitstempel. Ohne sie wird nicht interpoliert und kein Bild gespeichert.');
+      return;
+    }
+
+    const pending = {
+      request: activeRequest,
+      timeoutId: null,
+      frameCallbackId: null,
+      frameData: null,
+    };
+    pendingCapture = pending;
+    const capture = document.getElementById('camera-capture');
+    capture.disabled = true;
+    setStatus('Frame und Bewegungssamples werden synchronisiert …');
+    pending.timeoutId = setTimeout(() => {
+      failPendingCapture(pending, 'Die Synchronisation von Frame und Bewegungssamples hat zu lange gedauert. Das Bild wurde nicht gespeichert.');
+    }, CAPTURE_TIMEOUT_MS);
+
+    try {
+      pending.frameCallbackId = video.requestVideoFrameCallback((now, metadata) => {
+        onCaptureFrame(pending, now, metadata);
+      });
+    } catch (error) {
+      failPendingCapture(pending, 'Der Video-Frame konnte nicht angefordert werden. Bitte versuche es erneut.');
     }
   }
 
@@ -514,7 +666,13 @@
 
   function copyCapture(capture) {
     return Object.assign({}, capture, {
-      rawAcceleration: Object.assign({}, capture.rawAcceleration),
+      frame: Object.assign({}, capture.frame),
+      rawAcceleration: copyMotionSample(capture.rawAcceleration),
+      rawMotionBracket: {
+        before: copyMotionSample(capture.rawMotionBracket.before),
+        after: copyMotionSample(capture.rawMotionBracket.after),
+      },
+      interpolatedAcceleration: copyMotionSample(capture.interpolatedAcceleration),
     });
   }
 
@@ -533,5 +691,6 @@
     getCaptures: function () {
       return captures.map(copyCapture);
     },
+    interpolateMotionSamples: interpolateMotionSamples,
   };
 })();

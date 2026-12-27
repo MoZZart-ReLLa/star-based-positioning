@@ -126,6 +126,11 @@ def wait_for_capture(client, expected_count):
             counterText: document.getElementById('camera-counter').textContent,
             latestMatches: capture.dataUrl === frames[frames.length - 1],
             rawAcceleration: capture.rawAcceleration,
+            rawMotionBracket: capture.rawMotionBracket,
+            interpolatedAcceleration: capture.interpolatedAcceleration,
+            interpolationFactor: capture.interpolationFactor,
+            interpolationGapMs: capture.interpolationGapMs,
+            frame: capture.frame,
             width: capture.width,
             height: capture.height,
             mimeType: capture.mimeType,
@@ -175,6 +180,31 @@ def wait_for_error(client):
     """)
     assert result.get('message'), result
     return result
+
+
+def assert_capture_consistent(capture):
+    bracket = capture['rawMotionBracket']
+    before = bracket['before']
+    after = bracket['after']
+    frame = capture['frame']
+    frame_time = frame['timestamp']
+    assert before['timestamp'] <= frame_time <= after['timestamp'], capture
+    assert capture['timestamp'] == frame_time, capture
+    assert frame['timeSource'] == 'requestVideoFrameCallback', capture
+
+    gap = after['timestamp'] - before['timestamp']
+    assert 0 <= gap <= 250.01, capture
+    assert abs(capture['interpolationGapMs'] - gap) < 0.01, capture
+    factor = 0 if gap == 0 else (frame_time - before['timestamp']) / gap
+    assert abs(capture['interpolationFactor'] - factor) < 1e-8, capture
+    nearest = before if frame_time - before['timestamp'] <= after['timestamp'] - frame_time else after
+
+    for axis in ('x', 'y', 'z'):
+        expected = before[axis] + (after[axis] - before[axis]) * factor
+        assert abs(capture['interpolatedAcceleration'][axis] - expected) < 1e-8, (axis, capture)
+        assert abs(capture['rawAcceleration'][axis] - nearest[axis]) < 1e-9, (axis, capture)
+    assert capture['interpolatedAcceleration']['timestamp'] == frame_time, capture
+    assert capture['rawAcceleration']['timestamp'] == nearest['timestamp'], capture
 
 
 def run_test():
@@ -233,6 +263,33 @@ def run_test():
             assert initial['coordinatesPreserved'] and initial['calibrationPreserved'], initial
             assert initial['cameraAfterCalibration'], initial
 
+            pure = client.execute("""
+              const samples = [
+                { x: 1.1, y: 2.2, z: 9.3, timestamp: 1000 },
+                { x: 3.3, y: 4.4, z: 5.5, timestamp: 1080 },
+              ];
+              const midpoint = window.PositionStarPositioning.interpolateMotionSamples(samples, 1040);
+              const exact = window.PositionStarPositioning.interpolateMotionSamples(samples, 1000);
+              const wideSamples = [
+                { x: 0, y: 0, z: 0, timestamp: 0 },
+                { x: 1, y: 1, z: 1, timestamp: 1000 },
+              ];
+              const tooWide = window.PositionStarPositioning.interpolateMotionSamples(wideSamples, 500);
+              const missing = window.PositionStarPositioning.interpolateMotionSamples(samples, 900);
+              return { midpoint: midpoint, exact: exact, tooWide: tooWide, missing: missing };
+            """)
+            midpoint = pure['midpoint']
+            assert abs(midpoint['factor'] - 0.5) < 1e-9, midpoint
+            assert abs(midpoint['gap'] - 80) < 1e-9, midpoint
+            assert abs(midpoint['value']['x'] - 2.2) < 1e-9, midpoint
+            assert abs(midpoint['value']['y'] - 3.3) < 1e-9, midpoint
+            assert abs(midpoint['value']['z'] - 7.4) < 1e-9, midpoint
+            assert midpoint['value']['timestamp'] == 1040, midpoint
+            assert midpoint['nearest']['x'] == 1.1, midpoint
+            assert pure['exact']['factor'] == 0 and pure['exact']['value']['x'] == 1.1, pure
+            assert pure['tooWide'] is None and pure['missing'] is None, pure
+            print('0. Reine Interpolation: Faktor 0,5 und exakter Mittelwert bei t=1040.')
+
             # Zählt die echten Aufrufe und merkt sich den Stream für die
             # Prüfung, dass die Kamera nach Aufnahme und Schließen stoppt.
             client.execute("""
@@ -278,6 +335,52 @@ def run_test():
                 vector: [10, 20, 30],
                 timestamp: Date.now(),
               })) + ';path=/';
+
+              // Kontrollierbare Video-Frames und Motion-Brackets für Interpolationstests.
+              window.__frameCallbacks = new Map();
+              window.__nextFrameCallbackId = 0;
+              HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+                const id = ++window.__nextFrameCallbackId;
+                window.__frameCallbacks.set(id, callback);
+                return id;
+              };
+              HTMLVideoElement.prototype.cancelVideoFrameCallback = function (id) {
+                window.__frameCallbacks.delete(id);
+              };
+              window.__emitFrame = function (presentationTime, mediaTime) {
+                const callbacks = Array.from(window.__frameCallbacks.values());
+                window.__frameCallbacks.clear();
+                callbacks.forEach((callback) => callback(presentationTime, {
+                  presentationTime: presentationTime,
+                  expectedPresentationTime: presentationTime,
+                  mediaTime: typeof mediaTime === 'number' ? mediaTime : 0,
+                  width: 1920,
+                  height: 1080,
+                  presentedFrames: 1,
+                  processingDuration: 0,
+                }));
+              };
+              window.__captureBracket = function (before, after, waitForAfter) {
+                if (window.__motionTimer) {
+                  clearInterval(window.__motionTimer);
+                  window.__motionTimer = null;
+                }
+                const base = performance.now() - 100;
+                window.__dispatchRawMotion(before.x, before.y, before.z, base);
+                if (!waitForAfter) {
+                  window.__dispatchRawMotion(after.x, after.y, after.z, base + 80);
+                }
+                document.getElementById('camera-capture').click();
+                window.__emitFrame(base + 40, 12.5);
+                if (waitForAfter) {
+                  window.__lastBracketPendingStatus = document.getElementById('camera-status').textContent;
+                  window.__dispatchRawMotion(after.x, after.y, after.z, base + 80);
+                }
+                window.__motionTimer = setInterval(function () {
+                  window.__dispatchRawMotion(window.__rawMotion);
+                }, 100);
+                return base;
+              };
               document.getElementById('camera-open').click();
             """)
             ready = wait_for_camera(client)
@@ -371,17 +474,18 @@ def run_test():
               };
             """)
             client.execute("""
-              window.__dispatchRawMotion(1.1, 2.2, 9.3);
-              document.getElementById('camera-capture').click();
+              window.__captureBracket(
+                { x: 1.1, y: 2.2, z: 9.3 },
+                { x: 3.3, y: 4.4, z: 5.5 },
+                true
+              );
             """)
             captured = wait_for_capture(client, 1)
             assert captured['captureCount'] == 1 and captured['latestMatches'], captured
             assert captured['storedCount'] == 1 and captured['counterText'] == '1 Bild', captured
-            first_raw = captured['rawAcceleration']
-            assert abs(first_raw['x'] - 1.1) < 1e-9, first_raw
-            assert abs(first_raw['y'] - 2.2) < 1e-9, first_raw
-            assert abs(first_raw['z'] - 9.3) < 1e-9, first_raw
-            assert isinstance(first_raw['timestamp'], (int, float)), first_raw
+            assert_capture_consistent(captured)
+            assert isinstance(captured['rawAcceleration']['timestamp'], (int, float)), captured
+            assert captured['frame']['mediaTime'] == 12.5, captured
             assert captured['width'] > 0 and captured['height'] > 0, captured
             assert captured['mimeType'] == 'image/jpeg', captured
             assert isinstance(captured['timestamp'], (int, float)), captured
@@ -400,8 +504,11 @@ def run_test():
 
             feedback = client.execute("""
               const button = document.getElementById('camera-capture');
-              window.__dispatchRawMotion(4.4, 5.5, 6.6);
-              button.click();
+              window.__captureBracket(
+                { x: 4.4, y: 5.5, z: 6.6 },
+                { x: 8.8, y: 9.9, z: 11.0 },
+                false
+              );
               const animation = button.getAnimations().find(
                 (item) => item.animationName === 'camera-shutter-feedback'
               );
@@ -429,11 +536,8 @@ def run_test():
             second = wait_for_capture(client, 2)
             assert second['captureCount'] == 2 and second['latestMatches'], second
             assert second['storedCount'] == 2 and second['counterText'] == '2 Bilder', second
-            second_raw = second['rawAcceleration']
-            assert abs(second_raw['x'] - 4.4) < 1e-9, second_raw
-            assert abs(second_raw['y'] - 5.5) < 1e-9, second_raw
-            assert abs(second_raw['z'] - 6.6) < 1e-9, second_raw
-            assert isinstance(second_raw['timestamp'], (int, float)), second_raw
+            assert isinstance(second['rawAcceleration']['timestamp'], (int, float)), second
+            assert_capture_consistent(second)
             assert second['previewAbsent'] and second['videoVisible'], second
             assert second['shutterReady'] and second['retakeHidden'], second
             assert second['feedbackClass'], second
@@ -454,36 +558,44 @@ def run_test():
                 imageTimestamp: capture.timestamp,
               }));
             """)
-            expected_motion = [(1.1, 2.2, 9.3), (4.4, 5.5, 6.6)]
             assert len(stored_motion) == 2, stored_motion
-            for index, expected in enumerate(expected_motion):
-                item = stored_motion[index]
-                raw = item['raw']
-                for axis, expected_value in zip(('x', 'y', 'z'), expected):
-                    assert abs(raw[axis] - expected_value) < 1e-9, (index, axis, raw)
-                age = item['imageTimestamp'] - raw['timestamp']
-                assert 0 <= age <= 1000, (index, age)
+            assert stored_motion[0]['raw'] == captured['rawAcceleration'], stored_motion
+            assert stored_motion[1]['raw'] == second['rawAcceleration'], stored_motion
+            for item in stored_motion:
+                age = abs(item['imageTimestamp'] - item['raw']['timestamp'])
+                assert age <= 1000, item
 
             assert client.execute('return window.__calibrationCalls;') == 0
             copy_guard = client.execute("""
               const all = window.PositionStarPositioning.getCaptures();
               const last = window.PositionStarPositioning.getLastCapture();
+              const original = {
+                firstX: all[0].rawAcceleration.x,
+                bracketX: all[0].rawMotionBracket.before.x,
+                lastY: last.rawAcceleration.y,
+                interpolatedZ: last.interpolatedAcceleration.z,
+                frameTime: last.frame.timestamp,
+              };
               all[0].rawAcceleration.x = 999;
+              all[0].rawMotionBracket.before.x = 999;
               all[0].dataUrl = 'veraendert';
               last.rawAcceleration.y = 888;
+              last.interpolatedAcceleration.z = 888;
+              last.frame.timestamp = 0;
               all.length = 0;
               const reread = window.PositionStarPositioning.getCaptures();
               return {
                 count: reread.length,
-                firstX: reread[0].rawAcceleration.x,
-                lastY: reread[1].rawAcceleration.y,
+                firstXUnchanged: reread[0].rawAcceleration.x === original.firstX,
+                bracketXUnchanged: reread[0].rawMotionBracket.before.x === original.bracketX,
+                lastYUnchanged: reread[1].rawAcceleration.y === original.lastY,
+                interpolatedZUnchanged: reread[1].interpolatedAcceleration.z === original.interpolatedZ,
+                frameTimePreserved: reread[1].frame.timestamp === original.frameTime,
                 firstDataUnchanged: reread[0].dataUrl === window.__capturedFrames[0],
               };
             """)
             assert copy_guard['count'] == 2, copy_guard
-            assert abs(copy_guard['firstX'] - 1.1) < 1e-9, copy_guard
-            assert abs(copy_guard['lastY'] - 5.5) < 1e-9, copy_guard
-            assert copy_guard['firstDataUnchanged'], copy_guard
+            assert all(value for key, value in copy_guard.items() if key != 'count'), copy_guard
 
             client.execute("document.getElementById('camera-close').click();")
             closed = client.execute("""
@@ -699,13 +811,17 @@ def run_test():
               return { disabled: document.getElementById('camera-capture').disabled };
             """)
             assert not future_event['disabled'], future_event
-            client.execute("document.getElementById('camera-capture').click();")
+            client.execute("""
+              window.__captureBracket(
+                { x: 7.4, y: 7.5, z: 7.6 },
+                { x: 7.4, y: 7.5, z: 7.6 },
+                false
+              );
+            """)
             third = wait_for_capture(client, 3)
             assert third['captureCount'] == 3 and third['storedCount'] == 3, third
             assert third['counterText'] == '3 Bilder', third
-            assert abs(third['rawAcceleration']['x'] - 7.4) < 1e-9, third
-            assert abs(third['rawAcceleration']['y'] - 7.5) < 1e-9, third
-            assert abs(third['rawAcceleration']['z'] - 7.6) < 1e-9, third
+            assert_capture_consistent(third)
             print('9. Alte/zukünftige Events überschreiben ein frisches Referenzsample nicht.')
 
             # Auch eine zu lange JPEG-Kodierung darf kein Capture mit altem Sample speichern.
@@ -715,9 +831,11 @@ def run_test():
                 while (Date.now() - start < 1100) {}
                 return window.__originalToDataURL.apply(this, args);
               };
-              window.__dispatchRawMotion(6.1, 6.2, 6.3);
-              const button = document.getElementById('camera-capture');
-              button.click();
+              window.__captureBracket(
+                { x: 6.1, y: 6.2, z: 6.3 },
+                { x: 6.4, y: 6.5, z: 6.6 },
+                false
+              );
               const result = {
                 count: window.PositionStarPositioning.getCaptures().length,
                 counter: document.getElementById('camera-counter').textContent,
@@ -733,6 +851,29 @@ def run_test():
             client.execute('clearInterval(window.__motionTimer);')
             assert client.execute('return window.__calibrationCalls;') == 0
             print('10. Zu lange JPEG-Kodierung verwirft das Capture statt alte Rohdaten zu speichern.')
+
+            client.execute("""
+              window.__motionTimer = setInterval(function () {
+                window.__dispatchRawMotion(window.__rawMotion);
+              }, 100);
+              HTMLVideoElement.prototype.requestVideoFrameCallback = undefined;
+              document.getElementById('camera-open').click();
+            """)
+            wait_for_camera(client)
+            missing_frame_api = client.execute("""
+              const before = window.PositionStarPositioning.getCaptures().length;
+              document.getElementById('camera-capture').click();
+              return {
+                before: before,
+                after: window.PositionStarPositioning.getCaptures().length,
+                error: document.getElementById('camera-error').textContent,
+              };
+            """)
+            assert missing_frame_api['before'] == missing_frame_api['after'] == 3, missing_frame_api
+            assert 'keine Frame-Zeitstempel' in missing_frame_api['error'], missing_frame_api
+            client.execute("document.getElementById('camera-close').click();")
+            client.execute('clearInterval(window.__motionTimer);')
+            print('11. Fehlende Frame-Zeit-API verhindert eine scheinbar präzise Interpolation.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:
