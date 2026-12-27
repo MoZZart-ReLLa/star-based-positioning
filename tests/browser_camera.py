@@ -675,42 +675,47 @@ def run_test():
             client.execute("document.getElementById('camera-close').click();")
             print('5. Motion-Berechtigung denied → granted funktioniert über denselben API-Pfad.')
 
-            # Eine noch pending Berechtigung darf trotz Video und Motion-Events nicht freigeben.
+            # Eine pending Berechtigung darf weder Kamera noch Listener starten.
+            # Erst nach "granted" darf getUserMedia aufgerufen werden.
             client.execute("""
               window.__resolveMotionPermission = null;
+              window.__pendingCameraRequestCount = window.__cameraRequests.length;
+              window.__pendingPermissionCalls = 0;
               window.DeviceMotionEvent.requestPermission = function () {
+                window.__pendingPermissionCalls += 1;
                 return new Promise((resolve) => {
                   window.__resolveMotionPermission = resolve;
                 });
               };
               document.getElementById('camera-open').click();
             """)
-            pending_video = wait_for_video(client)
-            assert pending_video['captureDisabled'], pending_video
             pending_status = wait_for_status(client, 'Berechtigung für Bewegung und Orientierung')
             assert 'Warte auf die Berechtigung' in pending_status['text'], pending_status
             pending_guard = client.execute("""
               const button = document.getElementById('camera-capture');
-              button.disabled = false;
               window.__dispatchRawMotion(9.1, 9.2, 9.3);
-              button.click();
               return {
                 count: window.PositionStarPositioning.getCaptures().length,
-                error: document.getElementById('camera-error').textContent,
                 disabled: button.disabled,
+                permissionCalls: window.__pendingPermissionCalls,
+                cameraRequests: window.__cameraRequests.length,
+                expectedCameraRequests: window.__pendingCameraRequestCount,
               };
             """)
             assert pending_guard['count'] == 2, pending_guard
-            assert 'noch nicht entschieden' in pending_guard['error'], pending_guard
             assert pending_guard['disabled'], pending_guard
+            assert pending_guard['permissionCalls'] == 1, pending_guard
+            assert pending_guard['cameraRequests'] == pending_guard['expectedCameraRequests'], pending_guard
             client.execute('window.__resolveMotionPermission("granted");')
             wait_for_camera(client)
+            assert client.execute('return window.__cameraRequests.length;') == pending_guard['expectedCameraRequests'] + 1
             client.execute("document.getElementById('camera-close').click();")
-            print('6. Pending Motion-Berechtigung sperrt die Aufnahme bis zur Freigabe.')
+            print('6. Pending Motion-Berechtigung sperrt Kamera und Listener bis zur Freigabe.')
 
-            # Eine späte Freigabe nach close darf weder UI noch Stream reaktivieren.
+            # Eine späte Freigabe nach close darf weder UI noch Kamera reaktivieren.
             client.execute("""
               window.__resolveLateMotion = null;
+              window.__lateCameraRequestCount = window.__cameraRequests.length;
               window.DeviceMotionEvent.requestPermission = function () {
                 return new Promise((resolve) => {
                   window.__resolveLateMotion = resolve;
@@ -718,9 +723,8 @@ def run_test():
               };
               document.getElementById('camera-open').click();
             """)
-            wait_for_video(client)
+            wait_for_status(client, 'Berechtigung für Bewegung und Orientierung')
             client.execute("""
-              window.__lateStream = window.__lastCameraStream;
               document.getElementById('camera-close').click();
               window.__resolveLateMotion('granted');
             """)
@@ -728,13 +732,15 @@ def run_test():
               const done = arguments[arguments.length - 1];
               setTimeout(() => done({
                 modalRemoved: !document.getElementById('camera-modal'),
-                tracksStopped: window.__lateStream.getTracks().every((track) => track.readyState === 'ended'),
+                cameraRequests: window.__cameraRequests.length,
+                expectedCameraRequests: window.__lateCameraRequestCount,
                 captureCount: window.PositionStarPositioning.getCaptures().length,
               }), 150);
             """)
-            assert late['modalRemoved'] and late['tracksStopped'], late
+            assert late['modalRemoved'], late
+            assert late['cameraRequests'] == late['expectedCameraRequests'], late
             assert late['captureCount'] == 2, late
-            print('7. Späte Permission-Auflösung nach close bleibt ohne Wirkung.')
+            print('7. Späte Permission-Auflösung nach close startet keine Kamera.')
 
             # Auch getUserMedia wird deferred aufgelöst: erst nach close, dann out of order.
             client.execute("""

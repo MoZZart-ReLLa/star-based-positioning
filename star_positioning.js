@@ -190,7 +190,7 @@
       }
       return;
     }
-    if (videoReady && motionPermissionState === 'pending') {
+    if (motionPermissionState === 'pending') {
       setStatus('Warte auf die Berechtigung für Bewegung und Orientierung …');
     } else if (changed && videoReady && !motionError) {
       setStatus('Warte auf aktuelle rohe Beschleunigungswerte …');
@@ -269,7 +269,7 @@
     showError(motionErrorMessage(error));
   }
 
-  function startMotionUpdates(request) {
+  function startMotionUpdates(request, onGranted) {
     rawMotionSample = null;
     rawMotionSamples = [];
     motionError = null;
@@ -285,14 +285,15 @@
       motionPermissionState = 'granted';
       window.addEventListener('devicemotion', onRawDeviceMotion);
       motionListening = true;
+      if (onGranted) onGranted();
       return;
     }
 
-    // Bis zur ausdruecklichen Freigabe weder Listener noch Aufnahme freigeben.
+    // Bis zur ausdruecklichen Freigabe weder Listener noch Kamera starten.
+    // Der Aufruf erfolgt weiterhin synchron aus dem Nutzer-Klick.
     motionPermissionState = 'pending';
     let permission;
     try {
-      // Wie getUserMedia direkt im Nutzer-Klick, ohne vorheriges await.
       permission = DeviceMotionEvent.requestPermission();
     } catch (error) {
       showMotionFailure(error, request);
@@ -310,6 +311,7 @@
       window.addEventListener('devicemotion', onRawDeviceMotion);
       motionListening = true;
       updateCaptureReadiness();
+      if (onGranted) onGranted();
     }).catch((error) => showMotionFailure(error, request));
   }
 
@@ -345,7 +347,6 @@
   function requestCamera(request) {
     if (request !== activeRequest || !overlay || !video) return;
     stopStream();
-    prepareStreamUi();
 
     if (!window.isSecureContext || !navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -353,8 +354,8 @@
       return;
     }
 
-    // Direkter Aufruf im Klick-Handler: Der Browser fragt eine fehlende
-    // Berechtigung automatisch ab. Kein vorausgehendes await auf iOS nötig.
+    // Erst nach der Motion-Freigabe starten: Ein paralleler Kamera-Prompt
+    // kann unter iOS die noch laufende Sensor-Berechtigung verwerfen.
     let pendingStream;
     try {
       pendingStream = navigator.mediaDevices.getUserMedia({
@@ -378,8 +379,10 @@
   function startCameraAndMotion() {
     cancelPendingCapture();
     const request = ++activeRequest;
-    startMotionUpdates(request);
-    requestCamera(request);
+    prepareStreamUi();
+    startMotionUpdates(request, function () {
+      if (request === activeRequest) requestCamera(request);
+    });
   }
 
   function showCaptureFeedback(button) {
