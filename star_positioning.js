@@ -11,7 +11,7 @@
   const MAX_RAW_MOTION_AGE_MS = 1000;
   const MAX_RAW_MOTION_CLOCK_SKEW_MS = 100;
   const MOTION_HISTORY_MS = 5000;
-  const MAX_INTERPOLATION_GAP_MS = 250;
+  const MAX_FRAME_SAMPLE_DISTANCE_MS = 50;
   const CAPTURE_TIMEOUT_MS = 1500;
   const READY_CHECK_INTERVAL_MS = 500;
 
@@ -446,8 +446,12 @@
     });
     if (!before || !after) return null;
 
+    const beforeDistance = frameTimestamp - before.timestamp;
+    const afterDistance = after.timestamp - frameTimestamp;
+    if (beforeDistance < 0 || beforeDistance > MAX_FRAME_SAMPLE_DISTANCE_MS ||
+        afterDistance < 0 || afterDistance > MAX_FRAME_SAMPLE_DISTANCE_MS) return null;
+
     const gap = after.timestamp - before.timestamp;
-    if (gap < 0 || gap > MAX_INTERPOLATION_GAP_MS) return null;
     const factor = gap === 0 ? 0 : (frameTimestamp - before.timestamp) / gap;
     if (factor < 0 || factor > 1) return null;
     const nearest = frameTimestamp - before.timestamp <= after.timestamp - frameTimestamp

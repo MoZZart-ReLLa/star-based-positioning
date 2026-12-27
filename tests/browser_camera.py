@@ -192,8 +192,12 @@ def assert_capture_consistent(capture):
     assert capture['timestamp'] == frame_time, capture
     assert frame['timeSource'] == 'requestVideoFrameCallback', capture
 
+    before_distance = frame_time - before['timestamp']
+    after_distance = after['timestamp'] - frame_time
+    assert 0 <= before_distance <= 50.01, capture
+    assert 0 <= after_distance <= 50.01, capture
     gap = after['timestamp'] - before['timestamp']
-    assert 0 <= gap <= 250.01, capture
+    assert 0 <= gap <= 100.01, capture
     assert abs(capture['interpolationGapMs'] - gap) < 0.01, capture
     factor = 0 if gap == 0 else (frame_time - before['timestamp']) / gap
     assert abs(capture['interpolationFactor'] - factor) < 1e-8, capture
@@ -269,14 +273,35 @@ def run_test():
                 { x: 3.3, y: 4.4, z: 5.5, timestamp: 1080 },
               ];
               const midpoint = window.PositionStarPositioning.interpolateMotionSamples(samples, 1040);
-              const exact = window.PositionStarPositioning.interpolateMotionSamples(samples, 1000);
+              const exact = window.PositionStarPositioning.interpolateMotionSamples([samples[0]], 1000);
+              const edgeSamples = [
+                { x: 1.1, y: 2.2, z: 9.3, timestamp: 960 },
+                { x: 3.3, y: 4.4, z: 5.5, timestamp: 1040 },
+              ];
+              const edge = window.PositionStarPositioning.interpolateMotionSamples(edgeSamples, 1000);
+              const beforeTooOld = window.PositionStarPositioning.interpolateMotionSamples([
+                { x: 1, y: 1, z: 1, timestamp: 949 },
+                { x: 2, y: 2, z: 2, timestamp: 1040 },
+              ], 1000);
+              const afterTooLate = window.PositionStarPositioning.interpolateMotionSamples([
+                { x: 1, y: 1, z: 1, timestamp: 960 },
+                { x: 2, y: 2, z: 2, timestamp: 1051 },
+              ], 1000);
               const wideSamples = [
                 { x: 0, y: 0, z: 0, timestamp: 0 },
                 { x: 1, y: 1, z: 1, timestamp: 1000 },
               ];
               const tooWide = window.PositionStarPositioning.interpolateMotionSamples(wideSamples, 500);
               const missing = window.PositionStarPositioning.interpolateMotionSamples(samples, 900);
-              return { midpoint: midpoint, exact: exact, tooWide: tooWide, missing: missing };
+              return {
+                midpoint: midpoint,
+                exact: exact,
+                edge: edge,
+                beforeTooOld: beforeTooOld,
+                afterTooLate: afterTooLate,
+                tooWide: tooWide,
+                missing: missing,
+              };
             """)
             midpoint = pure['midpoint']
             assert abs(midpoint['factor'] - 0.5) < 1e-9, midpoint
@@ -287,8 +312,10 @@ def run_test():
             assert midpoint['value']['timestamp'] == 1040, midpoint
             assert midpoint['nearest']['x'] == 1.1, midpoint
             assert pure['exact']['factor'] == 0 and pure['exact']['value']['x'] == 1.1, pure
+            assert abs(pure['edge']['factor'] - 0.5) < 1e-9, pure
+            assert pure['beforeTooOld'] is None and pure['afterTooLate'] is None, pure
             assert pure['tooWide'] is None and pure['missing'] is None, pure
-            print('0. Reine Interpolation: Faktor 0,5 und exakter Mittelwert bei t=1040.')
+            print('0. Reine Interpolation: ±40 ms erlaubt, ±51 ms verworfen; Faktor 0,5 bei t=1040.')
 
             # Zählt die echten Aufrufe und merkt sich den Stream für die
             # Prüfung, dass die Kamera nach Aufnahme und Schließen stoppt.
@@ -366,12 +393,12 @@ def run_test():
                   window.__motionTimer = null;
                 }
                 const base = performance.now() - 100;
-                window.__dispatchRawMotion(before.x, before.y, before.z, base);
+                window.__dispatchRawMotion(before.x, before.y, before.z, base + 40);
                 if (!waitForAfter) {
                   window.__dispatchRawMotion(after.x, after.y, after.z, base + 80);
                 }
                 document.getElementById('camera-capture').click();
-                window.__emitFrame(base + 40, 12.5);
+                window.__emitFrame(base + 60, 12.5);
                 if (waitForAfter) {
                   window.__lastBracketPendingStatus = document.getElementById('camera-status').textContent;
                   window.__dispatchRawMotion(after.x, after.y, after.z, base + 80);

@@ -139,6 +139,7 @@ class PwaTests(unittest.TestCase):
         self.assertIn('rawMotionBracket', camera)
         self.assertIn('interpolatedAcceleration', camera)
         self.assertIn('interpolateMotionSamples', camera)
+        self.assertIn('MAX_FRAME_SAMPLE_DISTANCE_MS = 50', camera)
         self.assertIn('requestVideoFrameCallback', camera)
         self.assertIn('accelerationIncludingGravity', camera)
         self.assertIn('DeviceMotionEvent.requestPermission', camera)
