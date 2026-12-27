@@ -14,7 +14,7 @@
   let video = null;
   let returnFocus = null;
   let previousBodyOverflow = null;
-  let lastCapture = null;
+  let captures = [];
 
   function stopMediaStream(mediaStream) {
     if (!mediaStream) return;
@@ -185,6 +185,16 @@
     button.classList.add('is-capturing');
   }
 
+  function captureCounterText() {
+    const count = captures.length;
+    return count === 1 ? '1 Bild' : String(count) + ' Bilder';
+  }
+
+  function updateCaptureCounter() {
+    const counter = document.getElementById('camera-counter');
+    if (counter) counter.textContent = captureCounterText();
+  }
+
   function captureImage() {
     clearError();
     if (!stream || !video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
@@ -201,13 +211,14 @@
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
       const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
-      lastCapture = {
+      captures.push({
         dataUrl: dataUrl,
         mimeType: 'image/jpeg',
         width: canvas.width,
         height: canvas.height,
         timestamp: Date.now(),
-      };
+      });
+      updateCaptureCounter();
 
       // Live-Vorschau und Stream bleiben für direkte Folgeaufnahmen aktiv.
       const capture = document.getElementById('camera-capture');
@@ -234,6 +245,9 @@
     modal.setAttribute('aria-label', 'Kamera');
     modal.innerHTML =
       '<div class="modal-header">' +
+        '<div class="camera-counter" id="camera-counter" role="status" aria-live="polite" aria-atomic="true">' +
+          captureCounterText() +
+        '</div>' +
         '<button type="button" class="modal-close" id="camera-close" aria-label="Kamera schließen">&times;</button>' +
       '</div>' +
       '<div class="camera-stage">' +
@@ -295,7 +309,13 @@
     openCamera: openCamera,
     closeCamera: closeCamera,
     getLastCapture: function () {
-      return lastCapture ? Object.assign({}, lastCapture) : null;
+      if (captures.length === 0) return null;
+      return Object.assign({}, captures[captures.length - 1]);
+    },
+    getCaptures: function () {
+      return captures.map(function (capture) {
+        return Object.assign({}, capture);
+      });
     },
   };
 })();

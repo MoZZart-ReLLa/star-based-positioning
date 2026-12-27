@@ -72,6 +72,8 @@ def wait_for_capture(client, expected_count):
           done({
             captured: true,
             captureCount: frames.length,
+            storedCount: window.PositionStarPositioning.getCaptures().length,
+            counterText: document.getElementById('camera-counter').textContent,
             latestMatches: capture.dataUrl === frames[frames.length - 1],
             width: capture.width,
             height: capture.height,
@@ -107,6 +109,7 @@ def wait_for_error(client):
         if (error && !error.hidden && error.textContent) {
           done({
             message: error.textContent,
+            counterText: document.getElementById('camera-counter').textContent,
             retryVisible: !document.getElementById('camera-retake').hidden,
             captureHidden: document.getElementById('camera-capture').hidden,
           });
@@ -245,6 +248,9 @@ def run_test():
                   !document.querySelector('.camera-modal .modal-title'),
                 dialogLabel: document.querySelector('.camera-modal').getAttribute('aria-label'),
                 headerJustify: getComputedStyle(document.querySelector('.camera-modal .modal-header')).justifyContent,
+                counterText: document.getElementById('camera-counter').textContent,
+                counterLeft: document.getElementById('camera-counter').getBoundingClientRect().left,
+                closeLeft: document.getElementById('camera-close').getBoundingClientRect().left,
                 text: button.textContent.trim(),
                 ariaLabel: button.getAttribute('aria-label'),
                 width: rect.width,
@@ -259,7 +265,9 @@ def run_test():
               };
             """)
             assert shutter['titleRemoved'] and shutter['dialogLabel'] == 'Kamera', shutter
-            assert shutter['headerJustify'] == 'flex-end', shutter
+            assert shutter['headerJustify'] == 'space-between', shutter
+            assert shutter['counterText'] == '0 Bilder', shutter
+            assert shutter['counterLeft'] < shutter['closeLeft'], shutter
             assert shutter['text'] == '' and shutter['ariaLabel'] == 'Bild aufnehmen', shutter
             assert shutter['width'] == 72 and shutter['height'] == 72, shutter
             assert 0 < shutter['coreWidth'] < shutter['width'], shutter
@@ -282,6 +290,7 @@ def run_test():
             client.execute("document.getElementById('camera-capture').click();")
             captured = wait_for_capture(client, 1)
             assert captured['captureCount'] == 1 and captured['latestMatches'], captured
+            assert captured['storedCount'] == 1 and captured['counterText'] == '1 Bild', captured
             assert captured['width'] > 0 and captured['height'] > 0, captured
             assert captured['mimeType'] == 'image/jpeg', captured
             assert isinstance(captured['timestamp'], (int, float)), captured
@@ -327,6 +336,7 @@ def run_test():
 
             second = wait_for_capture(client, 2)
             assert second['captureCount'] == 2 and second['latestMatches'], second
+            assert second['storedCount'] == 2 and second['counterText'] == '2 Bilder', second
             assert second['previewAbsent'] and second['videoVisible'], second
             assert second['shutterReady'] and second['retakeHidden'], second
             assert second['feedbackClass'], second
@@ -335,6 +345,12 @@ def run_test():
                 'return window.__lastCameraStream === window.__firstCameraStream;'
             )
             assert same_stream, 'Für das zweite Bild wurde ein neuer Kamera-Stream geöffnet'
+            stored_matches = client.execute("""
+              return window.PositionStarPositioning.getCaptures().map(
+                (capture, index) => capture.dataUrl === window.__capturedFrames[index]
+              );
+            """)
+            assert stored_matches == [True, True], stored_matches
 
             client.execute("document.getElementById('camera-close').click();")
             closed = client.execute("""
@@ -359,6 +375,7 @@ def run_test():
             denied = wait_for_error(client)
             assert 'verweigert' in denied['message'], denied
             assert denied['retryVisible'] and denied['captureHidden'], denied
+            assert denied['counterText'] == '2 Bilder', denied
 
             client.execute("""
               navigator.mediaDevices.getUserMedia = window.__countingGetUserMedia;
