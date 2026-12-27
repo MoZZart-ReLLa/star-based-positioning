@@ -86,9 +86,6 @@
   function prepareStreamUi() {
     clearError();
     video.hidden = false;
-    const preview = document.getElementById('camera-preview');
-    preview.hidden = true;
-    preview.removeAttribute('src');
 
     const capture = document.getElementById('camera-capture');
     capture.hidden = false;
@@ -205,21 +202,13 @@
         timestamp: Date.now(),
       };
 
-      // Nach der Aufnahme wird die Kamera aus Datenschutz- und Akkugründen gestoppt.
-      activeRequest += 1;
-      stopStream();
-      video.hidden = true;
-      const preview = document.getElementById('camera-preview');
-      preview.src = dataUrl;
-      preview.hidden = false;
-
+      // Live-Vorschau und Stream bleiben für direkte Folgeaufnahmen aktiv.
       const capture = document.getElementById('camera-capture');
-      capture.hidden = true;
-      capture.disabled = true;
+      capture.hidden = false;
+      capture.disabled = false;
       const retry = document.getElementById('camera-retake');
-      retry.hidden = false;
-      retry.textContent = 'Neues Bild';
-      setStatus('Bild aufgenommen. Die Kamera ist gestoppt.');
+      retry.hidden = true;
+      setStatus('Bild aufgenommen. Die Kamera bleibt für das nächste Bild aktiv.');
     } catch (error) {
       showError('Das Bild konnte nicht aufgenommen werden. Bitte versuche es erneut.');
     }
@@ -241,7 +230,6 @@
       '</div>' +
       '<div class="camera-stage">' +
         '<video id="camera-video" class="camera-video" autoplay muted playsinline aria-label="Live-Kamerabild"></video>' +
-        '<img id="camera-preview" class="camera-preview" alt="Aufgenommenes Kamerabild" hidden>' +
       '</div>' +
       '<div class="camera-controls">' +
         '<p class="camera-status" id="camera-status" role="status" aria-live="polite"></p>' +

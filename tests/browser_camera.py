@@ -52,28 +52,37 @@ def wait_for_camera(client):
     return result
 
 
-def wait_for_capture(client):
+def wait_for_capture(client, expected_count):
+    client.execute(f'window.__expectedCaptureCount = {int(expected_count)};')
     result = client.execute_async("""
       const done = arguments[arguments.length - 1];
       const deadline = Date.now() + 10000;
       (function check() {
         const capture = window.PositionStarPositioning.getLastCapture();
-        const preview = document.getElementById('camera-preview');
+        const frames = window.__capturedFrames || [];
+        const video = document.getElementById('camera-video');
+        const shutter = document.getElementById('camera-capture');
         const error = document.getElementById('camera-error');
         if (error && !error.hidden) {
           done({ error: error.textContent });
           return;
         }
-        if (capture && preview && !preview.hidden && preview.complete && preview.naturalWidth > 0) {
+        if (capture && frames.length >= window.__expectedCaptureCount &&
+            capture.dataUrl === frames[frames.length - 1]) {
           done({
             captured: true,
+            captureCount: frames.length,
+            latestMatches: capture.dataUrl === frames[frames.length - 1],
             width: capture.width,
             height: capture.height,
             mimeType: capture.mimeType,
             timestamp: capture.timestamp,
             dataUrlLength: capture.dataUrl.length,
-            previewMatches: preview.src === capture.dataUrl,
-            streamStopped: document.getElementById('camera-video').srcObject === null,
+            previewAbsent: !document.getElementById('camera-preview'),
+            videoVisible: !video.hidden && video.srcObject !== null,
+            shutterReady: !shutter.hidden && !shutter.disabled,
+            retakeHidden: document.getElementById('camera-retake').hidden,
+            status: document.getElementById('camera-status').textContent,
           });
           return;
         }
@@ -260,28 +269,44 @@ def run_test():
             assert shutter['coreColor'] == 'rgb(255, 255, 255)', shutter
             print('   Titel entfernt; weißer Kreis mit dünnem Außenring:', shutter)
 
+            client.execute("""
+              window.__capturedFrames = [];
+              const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+              HTMLCanvasElement.prototype.toDataURL = function (...args) {
+                const result = originalToDataURL.apply(this, args);
+                window.__capturedFrames.push(result);
+                return result;
+              };
+            """)
             client.execute("document.getElementById('camera-capture').click();")
-            captured = wait_for_capture(client)
+            captured = wait_for_capture(client, 1)
+            assert captured['captureCount'] == 1 and captured['latestMatches'], captured
             assert captured['width'] > 0 and captured['height'] > 0, captured
             assert captured['mimeType'] == 'image/jpeg', captured
             assert isinstance(captured['timestamp'], (int, float)), captured
             assert captured['dataUrlLength'] > 1000, captured
-            assert captured['previewMatches'] and captured['streamStopped'], captured
-            tracks_stopped = client.execute("""
-              return window.__lastCameraStream.getTracks().every((track) => track.readyState === 'ended');
+            assert captured['previewAbsent'] and captured['videoVisible'], captured
+            assert captured['shutterReady'] and captured['retakeHidden'], captured
+            tracks_live = client.execute("""
+              return window.__lastCameraStream.getTracks().every((track) => track.readyState === 'live');
             """)
-            assert tracks_stopped, 'Kamera-Tracks laufen nach der Aufnahme weiter'
-            preview_fit = client.execute(
-                "return getComputedStyle(document.getElementById('camera-preview')).objectFit;"
-            )
-            assert preview_fit == 'contain', preview_fit
-            print('2. Standbild wird vollständig als JPEG angezeigt und die Kamera stoppt:', {
+            assert tracks_live, 'Kamera-Stream wurde nach der Aufnahme gestoppt'
+            client.execute('window.__firstCameraStream = window.__lastCameraStream;')
+            print('2. Erstes JPEG ohne Foto-Anzeige; Live-Vorschau und Auslöser bleiben aktiv:', {
                 key: value for key, value in captured.items() if key != 'timestamp'
             })
 
-            client.execute("document.getElementById('camera-retake').click();")
-            wait_for_camera(client)
-            assert client.execute('return window.__cameraRequests.length;') == 2
+            client.execute("document.getElementById('camera-capture').click();")
+            second = wait_for_capture(client, 2)
+            assert second['captureCount'] == 2 and second['latestMatches'], second
+            assert second['previewAbsent'] and second['videoVisible'], second
+            assert second['shutterReady'] and second['retakeHidden'], second
+            assert client.execute('return window.__cameraRequests.length;') == 1
+            same_stream = client.execute(
+                'return window.__lastCameraStream === window.__firstCameraStream;'
+            )
+            assert same_stream, 'Für das zweite Bild wurde ein neuer Kamera-Stream geöffnet'
+
             client.execute("document.getElementById('camera-close').click();")
             closed = client.execute("""
               return {
@@ -292,7 +317,7 @@ def run_test():
               };
             """)
             assert all(closed.values()), closed
-            print('3. Neues Bild und Schließen funktionieren; Stream und Fokus werden korrekt behandelt.')
+            print('3. Zweites Bild direkt mit demselben Stream; Schließen stoppt Stream und stellt Fokus her.')
 
             # Simuliert eine verweigerte Berechtigung und danach eine erfolgreiche
             # Wiederholung über den im Fehlerfall sichtbaren Button.

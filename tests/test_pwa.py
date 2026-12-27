@@ -140,7 +140,9 @@ class PwaTests(unittest.TestCase):
         self.assertIn('env(safe-area-inset-top)', styles)
         self.assertIn('env(safe-area-inset-bottom)', styles)
         self.assertIn('object-fit: cover', styles)
-        self.assertIn('object-fit: contain', styles)
+        self.assertNotIn('camera-preview', camera)
+        self.assertNotIn('.camera-preview', styles)
+        self.assertIn('Die Kamera bleibt für das nächste Bild aktiv', camera)
         self.assertIn('border: 2px solid #ffffff', styles)
 
     def test_all_html_assets_are_relative_and_exist(self):
