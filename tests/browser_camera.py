@@ -680,7 +680,7 @@ def run_test():
             motion_denied = wait_for_error(client)
             assert 'Bewegungssensor' in motion_denied['message'], motion_denied
             assert 'Ohne rohe Messwerte wird kein Bild gespeichert' in motion_denied['message'], motion_denied
-            assert motion_denied['retryVisible'] and motion_denied['captureHidden'], motion_denied
+            assert not motion_denied['retryVisible'] and motion_denied['captureHidden'], motion_denied
             assert motion_denied['counterText'] == '2 Bilder', motion_denied
             wait_for_video(client)
             motion_retry_visible = client.execute("""
@@ -737,10 +737,18 @@ def run_test():
             wait_for_video(client)
             pending_guard = client.execute("""
               const button = document.getElementById('camera-capture');
+              const motionButton = document.getElementById('camera-motion-retry');
+              const motionButtonInitiallyHidden = motionButton.hidden && motionButton.disabled;
+              // Auch ein künstlich aktivierter Button darf kein zweites
+              // natives Permission-Request auslösen.
+              motionButton.hidden = false;
+              motionButton.disabled = false;
+              motionButton.click();
               window.__dispatchRawMotion(9.1, 9.2, 9.3);
               return {
                 count: window.PositionStarPositioning.getCaptures().length,
                 disabled: button.disabled,
+                motionButtonInitiallyHidden: motionButtonInitiallyHidden,
                 permissionCalls: window.__pendingPermissionCalls,
                 cameraRequests: window.__cameraRequests.length,
                 expectedCameraRequests: window.__pendingCameraRequestCount + 1,
@@ -750,6 +758,7 @@ def run_test():
             """)
             assert pending_guard['count'] == 2, pending_guard
             assert pending_guard['disabled'], pending_guard
+            assert pending_guard['motionButtonInitiallyHidden'], pending_guard
             assert pending_guard['permissionCalls'] == 1, pending_guard
             assert pending_guard['cameraRequests'] == pending_guard['expectedCameraRequests'], pending_guard
             assert pending_guard['listenerAdds'] == pending_guard['expectedListenerAdds'], pending_guard
@@ -983,11 +992,13 @@ def run_test():
             wait_for_video(client)
             detached = client.execute("""
               window.__detachedRetake = document.getElementById('camera-retake');
+              window.__detachedMotionRetry = document.getElementById('camera-motion-retry');
               window.__detachedStream = window.__lastCameraStream;
               document.getElementById('camera-close').click();
               let error = null;
               try {
                 window.__detachedRetake.click();
+                window.__detachedMotionRetry.click();
               } catch (caught) {
                 error = String(caught);
               }
@@ -1004,6 +1015,19 @@ def run_test():
             # auch wenn die neue Motion-Berechtigung noch pending ist.
             client.execute("document.getElementById('camera-open').click();")
             wait_for_video(client)
+            reopen_guard = client.execute("""
+              const requestCount = window.__cameraRequests.length;
+              const permissionCount = window.__motionListenerAdds;
+              const currentStream = window.__lastCameraStream;
+              window.__detachedRetake.click();
+              window.__detachedMotionRetry.click();
+              return {
+                requestsUnchanged: window.__cameraRequests.length === requestCount,
+                listenersUnchanged: window.__motionListenerAdds === permissionCount,
+                streamUnchanged: window.__lastCameraStream === currentStream,
+              };
+            """)
+            assert all(reopen_guard.values()), reopen_guard
             overlap = client.execute("""
               window.__overlapOldStream = window.__lastCameraStream;
               window.__overlapRequestCount = window.__cameraRequests.length;
@@ -1045,14 +1069,40 @@ def run_test():
             client.execute("""
               window.__failureListenerAdds = window.__motionListenerAdds;
               window.__failureListenerRemoves = window.__motionListenerRemoves;
+              window.__rejectFailureCamera = null;
               window.DeviceMotionEvent.requestPermission = function () {
                 return Promise.resolve('granted');
               };
               navigator.mediaDevices.getUserMedia = function () {
-                return Promise.reject(new DOMException('Verweigert', 'NotAllowedError'));
+                return new Promise((resolve, reject) => {
+                  window.__rejectFailureCamera = reject;
+                });
               };
               document.getElementById('camera-open').click();
             """)
+            grant_before_failure = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              const deadline = Date.now() + 5000;
+              (function check() {
+                if (window.__motionListenerAdds > window.__failureListenerAdds) {
+                  const result = {
+                    listenerAdded: true,
+                    adds: window.__motionListenerAdds,
+                    expectedAdds: window.__failureListenerAdds + 1,
+                  };
+                  window.__rejectFailureCamera(new DOMException('Verweigert', 'NotAllowedError'));
+                  done(result);
+                  return;
+                }
+                if (Date.now() > deadline) {
+                  done({ listenerAdded: false });
+                  return;
+                }
+                setTimeout(check, 20);
+              })();
+            """)
+            assert grant_before_failure['listenerAdded'], grant_before_failure
+            assert grant_before_failure['adds'] == grant_before_failure['expectedAdds'], grant_before_failure
             camera_failure = wait_for_error(client)
             assert 'Kamera' in camera_failure['message'], camera_failure
             listener_cleanup = client.execute_async("""
@@ -1067,6 +1117,125 @@ def run_test():
             assert listener_cleanup['captureCount'] == 3, listener_cleanup
             client.execute("document.getElementById('camera-close').click();")
             print('13. Kamera-Fehler nach Motion-Grant entfernt den Sensor-Listener.')
+
+            # Motion-Denied während eines noch pending Kamera-Requests darf
+            # weder einen zweiten Kamera- noch einen zweiten Motion-Request auslösen.
+            client.execute("""
+              window.__pendingCameraCalls = 0;
+              window.__pendingNativeMotionCalls = 0;
+              window.__resolvePendingCamera = null;
+              window.DeviceMotionEvent.requestPermission = function () {
+                window.__pendingNativeMotionCalls += 1;
+                return Promise.resolve('denied');
+              };
+              navigator.mediaDevices.getUserMedia = function (constraints) {
+                window.__pendingCameraCalls += 1;
+                return new Promise((resolve, reject) => {
+                  window.__resolvePendingCamera = function () {
+                    window.__nativeGetUserMedia(constraints).then((stream) => {
+                      window.__lastCameraStream = stream;
+                      resolve(stream);
+                    }, reject);
+                  };
+                });
+              };
+              document.getElementById('camera-open').click();
+            """)
+            pending_denial = wait_for_error(client)
+            assert 'Bewegungssensor' in pending_denial['message'], pending_denial
+            pending_requests = client.execute("""
+              const retake = document.getElementById('camera-retake');
+              const motionRetry = document.getElementById('camera-motion-retry');
+              const initiallyHidden = retake.hidden && motionRetry.hidden;
+              retake.hidden = false;
+              retake.click();
+              motionRetry.hidden = false;
+              motionRetry.disabled = false;
+              motionRetry.click();
+              return {
+                initiallyHidden: initiallyHidden,
+                cameraCalls: window.__pendingCameraCalls,
+                motionCalls: window.__pendingNativeMotionCalls,
+              };
+            """)
+            assert pending_requests['initiallyHidden'], pending_requests
+            assert pending_requests['cameraCalls'] == 1, pending_requests
+            assert pending_requests['motionCalls'] == 1, pending_requests
+            client.execute('window.__resolvePendingCamera();')
+            wait_for_video(client)
+            settled_retry = client.execute("""
+              const motionRetry = document.getElementById('camera-motion-retry');
+              return {
+                motionRetryVisible: !motionRetry.hidden && !motionRetry.disabled,
+                retakeHidden: document.getElementById('camera-retake').hidden,
+                cameraCalls: window.__pendingCameraCalls,
+                motionCalls: window.__pendingNativeMotionCalls,
+              };
+            """)
+            assert settled_retry['motionRetryVisible'] and settled_retry['retakeHidden'], settled_retry
+            assert settled_retry['cameraCalls'] == 1 and settled_retry['motionCalls'] == 1, settled_retry
+            client.execute("document.getElementById('camera-close').click();")
+            print('14. Pending Kamera-Request blockiert doppelte Retake-/Motion-Requests.')
+
+            # Kamera-Fehler während einer pending Motion-Anfrage: Der Retake
+            # teilt dieselbe native Motion-Anfrage statt eine zweite zu starten.
+            client.execute("""
+              window.__sharedMotionCalls = 0;
+              window.__sharedCameraCalls = 0;
+              window.__sharedListenerAdds = window.__motionListenerAdds;
+              window.__resolveSharedMotion = null;
+              window.DeviceMotionEvent.requestPermission = function () {
+                window.__sharedMotionCalls += 1;
+                return new Promise((resolve) => {
+                  window.__resolveSharedMotion = resolve;
+                });
+              };
+              navigator.mediaDevices.getUserMedia = function (constraints) {
+                window.__sharedCameraCalls += 1;
+                if (window.__sharedCameraCalls === 1) {
+                  return Promise.reject(new DOMException('Verweigert', 'NotAllowedError'));
+                }
+                return window.__nativeGetUserMedia(constraints).then((stream) => {
+                  window.__lastCameraStream = stream;
+                  return stream;
+                });
+              };
+              document.getElementById('camera-open').click();
+            """)
+            shared_failure = wait_for_error(client)
+            assert 'Kamera' in shared_failure['message'], shared_failure
+            client.execute("document.getElementById('camera-retake').click();")
+            wait_for_video(client)
+            shared_pending = client.execute("""
+              return {
+                motionCalls: window.__sharedMotionCalls,
+                cameraCalls: window.__sharedCameraCalls,
+                listenerAdds: window.__motionListenerAdds,
+                expectedListenerAdds: window.__sharedListenerAdds,
+              };
+            """)
+            assert shared_pending['motionCalls'] == 1, shared_pending
+            assert shared_pending['cameraCalls'] == 2, shared_pending
+            assert shared_pending['listenerAdds'] == shared_pending['expectedListenerAdds'], shared_pending
+            client.execute("""
+              window.__resolveSharedMotion('granted');
+              window.__motionTimer = setInterval(function () {
+                window.__dispatchRawMotion(window.__rawMotion);
+              }, 100);
+            """)
+            wait_for_camera(client)
+            shared_granted = client.execute("""
+              return {
+                motionCalls: window.__sharedMotionCalls,
+                listenerAdds: window.__motionListenerAdds,
+                expectedListenerAdds: window.__sharedListenerAdds + 1,
+              };
+            """)
+            assert shared_granted['motionCalls'] == 1, shared_granted
+            assert shared_granted['listenerAdds'] == shared_granted['expectedListenerAdds'], shared_granted
+            client.execute("document.getElementById('camera-close').click();")
+            client.execute('clearInterval(window.__motionTimer);')
+            print('15. Kamera-Fehler bei pending Motion teilt die native Anfrage ohne Duplikat.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:

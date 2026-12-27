@@ -33,6 +33,7 @@
   let motionAttempt = 0;
   let cameraRequestPending = false;
   let readinessMotionState = 'idle';
+  let motionPermissionPromise = null;
 
   function stopMediaStream(mediaStream) {
     if (!mediaStream) return;
@@ -88,7 +89,7 @@
     switch (error && error.name) {
       case 'NotAllowedError':
       case 'SecurityError':
-        return 'Zugriff auf den Bewegungssensor wurde verweigert. Bitte erlaube „Bewegung und Orientierung“ in den Browser-Einstellungen oder tippe auf „Bewegungssensor aktivieren“, um die Freigabe erneut anzufordern. Ohne rohe Messwerte wird kein Bild gespeichert.';
+        return 'Zugriff auf den Bewegungssensor wurde verweigert. Bitte erlaube „Bewegung und Orientierung“ in den Browser-Einstellungen. Ohne rohe Messwerte wird kein Bild gespeichert.';
       case 'NotSupportedError':
         return 'Dieser Browser stellt keine rohen Beschleunigungswerte bereit. Ohne sie wird kein Bild gespeichert.';
       default:
@@ -271,7 +272,7 @@
   }
 
   function motionAttemptIsCurrent(request, attempt) {
-    return request === activeRequest && attempt === motionAttempt && overlay && video;
+    return Boolean(request === activeRequest && attempt === motionAttempt && overlay && video);
   }
 
   function updateMotionRetryUi() {
@@ -282,13 +283,14 @@
     );
     const show = Boolean(
       videoReady && !cameraRequestPending && stream &&
-      motionPermissionState !== 'granted' && motionPermissionState !== 'unsupported'
+      motionPermissionState !== 'granted' && motionPermissionState !== 'pending' &&
+      motionPermissionState !== 'unsupported'
     );
     button.hidden = !show;
     button.disabled = !show;
     if (!show) return;
-    button.textContent = motionPermissionState === 'pending'
-      ? 'Sensorzugriff wiederholen'
+    button.textContent = motionPermissionState === 'denied'
+      ? 'Bewegungssensor erneut anfordern'
       : 'Bewegungssensor aktivieren';
   }
 
@@ -307,10 +309,7 @@
       capture.hidden = true;
     }
     const retry = document.getElementById('camera-retake');
-    if (retry) {
-      retry.hidden = false;
-      retry.textContent = 'Kamera neu starten';
-    }
+    if (retry) retry.hidden = true;
     setStatus('Bewegungssensor nicht verfügbar.');
     showError(motionErrorMessage(error));
     updateMotionRetryUi();
@@ -340,16 +339,22 @@
     // Bis zur ausdruecklichen Freigabe weder Listener noch Aufnahme freigeben.
     motionPermissionState = 'pending';
     updateCaptureReadiness();
-    let permission;
-    try {
-      // Direkter Aufruf aus dem Kamera- oder Sensor-Button (Nutzer-Geste).
-      permission = DeviceMotionEvent.requestPermission();
-    } catch (error) {
-      showMotionFailure(error, request, attempt);
-      return;
+    let permission = motionPermissionPromise;
+    if (!permission) {
+      try {
+        // Direkter Aufruf aus dem Kamera- oder Sensor-Button (Nutzer-Geste).
+        permission = Promise.resolve(DeviceMotionEvent.requestPermission());
+        motionPermissionPromise = permission;
+      } catch (error) {
+        showMotionFailure(error, request, attempt);
+        return;
+      }
     }
 
+    // Eine laufende native Anfrage wird geteilt, niemals doppelt gestartet.
+    // Nur der aktuelle Attempt darf aus ihrem Ergebnis den Listener aktivieren.
     Promise.resolve(permission).then((result) => {
+      if (motionPermissionPromise === permission) motionPermissionPromise = null;
       if (!motionAttemptIsCurrent(request, attempt)) return;
       if (result !== 'granted') {
         showMotionFailure({ name: 'NotAllowedError' }, request, attempt);
@@ -360,16 +365,17 @@
       window.addEventListener('devicemotion', onRawDeviceMotion);
       motionListening = true;
       updateCaptureReadiness();
-    }).catch((error) => showMotionFailure(error, request, attempt));
+    }).catch((error) => {
+      if (motionPermissionPromise === permission) motionPermissionPromise = null;
+      showMotionFailure(error, request, attempt);
+    });
   }
 
   function retryMotionPermission() {
-    if (!overlay || !video) return;
-    // Ohne Live-Stream ist ein vollständiger, direkter Neustart nötig.
-    if (!stream || cameraRequestPending) {
-      startCameraAndMotion();
-      return;
-    }
+    // Kein paralleler Kamera- oder Motion-Request: Der Button ist nur für
+    // einen settled Live-Stream und eine entschiedene Permission gedacht.
+    if (!overlay || !video || !stream || cameraRequestPending ||
+        motionPermissionState === 'pending') return;
     const request = activeRequest;
     const attempt = ++motionAttempt;
     clearError();
@@ -394,6 +400,8 @@
 
     stream = nextStream;
     cameraRequestPending = false;
+    const retry = document.getElementById('camera-retake');
+    if (retry) retry.hidden = true;
     const currentVideo = video;
     currentVideo.addEventListener('loadeddata', () => {
       if (request !== activeRequest || video !== currentVideo || !currentVideo.videoWidth) return;
@@ -451,7 +459,8 @@
 
   function startCameraAndMotion() {
     // Auch ein spaeter/queued Retake nach close darf keine UI mehr anfassen.
-    if (!overlay || !video) return;
+    // Während ein nativer Request läuft, wird kein zweiter Request gestartet.
+    if (!overlay || !video || cameraRequestPending || motionPermissionState === 'pending') return;
     cancelPendingCapture();
     const request = ++activeRequest;
     const attempt = ++motionAttempt;
@@ -714,13 +723,24 @@
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
     video = modal.querySelector('#camera-video');
+    const currentOverlay = overlay;
+    const currentVideo = video;
+    const isCurrentModal = () => overlay === currentOverlay && video === currentVideo;
 
-    modal.querySelector('#camera-close').addEventListener('click', closeCamera);
-    modal.querySelector('#camera-capture').addEventListener('click', captureImage);
-    modal.querySelector('#camera-motion-retry').addEventListener('click', retryMotionPermission);
-    modal.querySelector('#camera-retake').addEventListener('click', startCameraAndMotion);
+    modal.querySelector('#camera-close').addEventListener('click', () => {
+      if (isCurrentModal()) closeCamera();
+    });
+    modal.querySelector('#camera-capture').addEventListener('click', () => {
+      if (isCurrentModal()) captureImage();
+    });
+    modal.querySelector('#camera-motion-retry').addEventListener('click', () => {
+      if (isCurrentModal()) retryMotionPermission();
+    });
+    modal.querySelector('#camera-retake').addEventListener('click', () => {
+      if (isCurrentModal()) startCameraAndMotion();
+    });
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay) closeCamera();
+      if (isCurrentModal() && event.target === currentOverlay) closeCamera();
     });
   }
 
