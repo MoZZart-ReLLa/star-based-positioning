@@ -13,6 +13,7 @@
   let overlay = null;
   let video = null;
   let returnFocus = null;
+  let previousBodyOverflow = null;
   let lastCapture = null;
 
   function stopMediaStream(mediaStream) {
@@ -74,6 +75,10 @@
       overlay = null;
     }
     video = null;
+    if (previousBodyOverflow !== null) {
+      document.body.style.overflow = previousBodyOverflow;
+      previousBodyOverflow = null;
+    }
     if (returnFocus && document.contains(returnFocus)) returnFocus.focus();
     returnFocus = null;
   }
@@ -239,10 +244,12 @@
         '<video id="camera-video" class="camera-video" autoplay muted playsinline aria-label="Live-Kamerabild"></video>' +
         '<img id="camera-preview" class="camera-preview" alt="Aufgenommenes Kamerabild" hidden>' +
       '</div>' +
-      '<p class="camera-status" id="camera-status" role="status" aria-live="polite"></p>' +
-      '<p class="camera-error" id="camera-error" role="alert" hidden></p>' +
-      '<button type="button" class="camera-action primary" id="camera-capture" disabled>Bild aufnehmen</button>' +
-      '<button type="button" class="camera-action" id="camera-retake" hidden>Neues Bild</button>';
+      '<div class="camera-controls">' +
+        '<p class="camera-status" id="camera-status" role="status" aria-live="polite"></p>' +
+        '<p class="camera-error" id="camera-error" role="alert" hidden></p>' +
+        '<button type="button" class="camera-action primary" id="camera-capture" disabled>Bild aufnehmen</button>' +
+        '<button type="button" class="camera-action" id="camera-retake" hidden>Neues Bild</button>' +
+      '</div>';
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
@@ -262,6 +269,8 @@
     returnFocus = focus && focus !== document.body
       ? focus
       : document.getElementById('camera-open');
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     buildCameraModal();
     requestCamera();
     const closeButton = document.getElementById('camera-close');

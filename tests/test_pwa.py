@@ -127,12 +127,18 @@ class PwaTests(unittest.TestCase):
     def test_camera_module_is_wired_into_main_screen(self):
         app = (ROOT / 'app.js').read_text(encoding='utf-8')
         camera = (ROOT / 'star_positioning.js').read_text(encoding='utf-8')
+        styles = (ROOT / 'styles.css').read_text(encoding='utf-8')
         self.assertIn('StarPositioning.createCameraButton()', app)
         self.assertIn("button.id = 'camera-open'", camera)
         self.assertIn('navigator.mediaDevices.getUserMedia', camera)
         self.assertIn("facingMode: { ideal: 'environment' }", camera)
         self.assertIn('function captureImage()', camera)
         self.assertIn('getLastCapture', camera)
+        self.assertIn('height: 100dvh', styles)
+        self.assertIn('env(safe-area-inset-top)', styles)
+        self.assertIn('env(safe-area-inset-bottom)', styles)
+        self.assertIn('object-fit: cover', styles)
+        self.assertIn('object-fit: contain', styles)
 
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:

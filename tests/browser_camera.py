@@ -149,6 +149,9 @@ def run_test():
             client.command('WebDriver:SetTimeouts', {
                 'script': 30000, 'pageLoad': 30000, 'implicit': 0,
             })
+            client.command('WebDriver:SetWindowRect', {
+                'x': 0, 'y': 0, 'width': 390, 'height': 844,
+            })
             client.command('WebDriver:Navigate', {'url': url})
 
             initial = client.execute("""
@@ -186,7 +189,40 @@ def run_test():
             assert len(requests) == 1, requests
             assert requests[0]['audio'] is False, requests
             assert requests[0]['video']['facingMode']['ideal'] == 'environment', requests
-            print('1. Kamera-Knopf öffnet die Live-Vorschau über getUserMedia:', ready)
+
+            layout = client.execute("""
+              const overlay = document.getElementById('camera-modal');
+              const modal = overlay.querySelector('.camera-modal');
+              const stage = overlay.querySelector('.camera-stage');
+              const rect = overlay.getBoundingClientRect();
+              const stageRect = stage.getBoundingClientRect();
+              return {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight,
+                padding: getComputedStyle(overlay).padding,
+                modalRadius: getComputedStyle(modal).borderRadius,
+                stageWidth: stageRect.width,
+                stageHeight: stageRect.height,
+                videoFit: getComputedStyle(document.getElementById('camera-video')).objectFit,
+                controlsPosition: getComputedStyle(overlay.querySelector('.camera-controls')).position,
+                bodyOverflow: document.body.style.overflow,
+              };
+            """)
+            assert abs(layout['left']) <= 1 and abs(layout['top']) <= 1, layout
+            assert abs(layout['width'] - layout['viewportWidth']) <= 1, layout
+            assert abs(layout['height'] - layout['viewportHeight']) <= 1, layout
+            assert abs(layout['stageWidth'] - layout['viewportWidth']) <= 1, layout
+            assert abs(layout['stageHeight'] - layout['viewportHeight']) <= 1, layout
+            assert layout['padding'] == '0px' and layout['modalRadius'] == '0px', layout
+            assert layout['videoFit'] == 'cover', layout
+            assert layout['controlsPosition'] == 'absolute', layout
+            assert layout['bodyOverflow'] == 'hidden', layout
+            print('1. Kamera öffnet randlos im Vollbild über getUserMedia:', ready)
+            print('   Vollbild-Geometrie:', layout)
 
             client.execute("document.getElementById('camera-capture').click();")
             captured = wait_for_capture(client)
@@ -199,7 +235,11 @@ def run_test():
               return window.__lastCameraStream.getTracks().every((track) => track.readyState === 'ended');
             """)
             assert tracks_stopped, 'Kamera-Tracks laufen nach der Aufnahme weiter'
-            print('2. Standbild wird als JPEG angezeigt und die Kamera stoppt:', {
+            preview_fit = client.execute(
+                "return getComputedStyle(document.getElementById('camera-preview')).objectFit;"
+            )
+            assert preview_fit == 'contain', preview_fit
+            print('2. Standbild wird vollständig als JPEG angezeigt und die Kamera stoppt:', {
                 key: value for key, value in captured.items() if key != 'timestamp'
             })
 
@@ -212,6 +252,7 @@ def run_test():
                 modalRemoved: !document.getElementById('camera-modal'),
                 tracksStopped: window.__lastCameraStream.getTracks().every((track) => track.readyState === 'ended'),
                 focusReturned: document.activeElement.id === 'camera-open',
+                bodyOverflowRestored: document.body.style.overflow === '',
               };
             """)
             assert all(closed.values()), closed
