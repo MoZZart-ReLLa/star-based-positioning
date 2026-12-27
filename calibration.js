@@ -801,20 +801,25 @@
     updateLastCalibration();
   }
 
-  // Wendet die gespeicherte Kalibrierung auf einen Rohmesswert an:
+  // Korrigiert eine Beschleunigungsmessung mit den Kalibrierwerten:
   // korrigiert = matrix * roh + vector (affine Transformation, matrix
-  // zeilenweise). Der korrigierte Schwerkraftsvektor soll damit in jeder
-  // Orientierung naeherungsweise die Laenge 1 (in Einheiten von g)
-  // besitzen. Gibt null zurueck, wenn keine gueltige Kalibrierung
-  // vorliegt.
+  // zeilenweise). Oeffentlich ueber window.PositionCalibration
+  // aufrufbar, auch aus anderen Files:
+  //   PositionCalibration.applyCalibration({ x, y, z })
+  // Ohne gueltige Kalibrierung wird ein perfekter Sensor angenommen:
+  // M = Einheitsmatrix und b = Nullvektor, die Korrektur ist dann die
+  // Identität (Rohwert bleibt unveraendert). Mit Kalibrierung ist das
+  // Ergebnis in g-Einheiten (Laenge ~1), ohne Kalibrierung bleibt es
+  // der Rohwert in m/s².
   function applyCalibration(raw) {
     const cal = getLastCalibration();
-    if (!cal || !cal.matrix || !cal.vector ||
-        cal.matrix.length !== 3 || cal.vector.length !== 3) return null;
+    const valid = !!(cal && cal.matrix && cal.vector &&
+      cal.matrix.length === 3 && cal.vector.length === 3);
+    const C = valid ? cal.matrix : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const d = valid ? cal.vector : [0, 0, 0];
     const out = [];
     for (let i = 0; i < 3; i++) {
-      const row = cal.matrix[i];
-      out.push(row[0] * raw.x + row[1] * raw.y + row[2] * raw.z + cal.vector[i]);
+      out.push(C[i][0] * raw.x + C[i][1] * raw.y + C[i][2] * raw.z + d[i]);
     }
     return { x: out[0], y: out[1], z: out[2] };
   }
