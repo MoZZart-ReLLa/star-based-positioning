@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Firefox-Test für Kamera-Öffnung, Standbildaufnahme und Berechtigungsfehler.
+
+Firefox verwendet eine Fake-Kamera. Dadurch ist kein physisches Gerät und keine
+interaktive Berechtigungsabfrage nötig. Der echte getUserMedia-Ablauf der App
+wird dennoch durchlaufen.
+"""
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from functools import partial
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+import browser_smoke as smoke  # noqa: E402
+
+
+def wait_for_camera(client):
+    result = client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const deadline = Date.now() + 15000;
+      (function check() {
+        const video = document.getElementById('camera-video');
+        const capture = document.getElementById('camera-capture');
+        const error = document.getElementById('camera-error');
+        if (error && !error.hidden) {
+          done({ error: error.textContent });
+          return;
+        }
+        if (video && capture && !capture.disabled && video.readyState >= 2 && video.videoWidth > 0) {
+          done({
+            ready: true,
+            width: video.videoWidth,
+            height: video.videoHeight,
+            status: document.getElementById('camera-status').textContent,
+          });
+          return;
+        }
+        if (Date.now() > deadline) {
+          done({ error: 'Timeout beim Warten auf die Kamera' });
+          return;
+        }
+        setTimeout(check, 100);
+      })();
+    """)
+    assert result.get('ready'), result
+    return result
+
+
+def wait_for_capture(client):
+    result = client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const deadline = Date.now() + 10000;
+      (function check() {
+        const capture = window.PositionStarPositioning.getLastCapture();
+        const preview = document.getElementById('camera-preview');
+        const error = document.getElementById('camera-error');
+        if (error && !error.hidden) {
+          done({ error: error.textContent });
+          return;
+        }
+        if (capture && preview && !preview.hidden && preview.complete && preview.naturalWidth > 0) {
+          done({
+            captured: true,
+            width: capture.width,
+            height: capture.height,
+            mimeType: capture.mimeType,
+            timestamp: capture.timestamp,
+            dataUrlLength: capture.dataUrl.length,
+            previewMatches: preview.src === capture.dataUrl,
+            streamStopped: document.getElementById('camera-video').srcObject === null,
+          });
+          return;
+        }
+        if (Date.now() > deadline) {
+          done({ error: 'Timeout beim Warten auf das Standbild' });
+          return;
+        }
+        setTimeout(check, 100);
+      })();
+    """)
+    assert result.get('captured'), result
+    return result
+
+
+def wait_for_error(client):
+    result = client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const deadline = Date.now() + 5000;
+      (function check() {
+        const error = document.getElementById('camera-error');
+        if (error && !error.hidden && error.textContent) {
+          done({
+            message: error.textContent,
+            retryVisible: !document.getElementById('camera-retake').hidden,
+            captureHidden: document.getElementById('camera-capture').hidden,
+          });
+          return;
+        }
+        if (Date.now() > deadline) {
+          done({ error: 'Timeout beim Warten auf die Fehlermeldung' });
+          return;
+        }
+        setTimeout(check, 50);
+      })();
+    """)
+    assert result.get('message'), result
+    return result
+
+
+def run_test():
+    if not shutil.which('firefox'):
+        raise RuntimeError('Firefox wurde nicht gefunden')
+
+    handler = partial(smoke.QuietHandler, directory=str(ROOT))
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    url = f'http://127.0.0.1:{server.server_port}/'
+    server_running = True
+    process = None
+    client = None
+    log = tempfile.TemporaryFile(mode='w+t', encoding='utf-8')
+
+    try:
+        with tempfile.TemporaryDirectory(prefix='position-camera-firefox-') as profile_name:
+            profile = Path(profile_name)
+            marionette_port = smoke.free_port()
+            (profile / 'user.js').write_text(f"""
+              user_pref('marionette.enabled', true);
+              user_pref('marionette.port', {marionette_port});
+              user_pref('marionette.debugging.clicktostart', false);
+              user_pref('browser.shell.checkDefaultBrowser', false);
+              user_pref('browser.startup.homepage', 'about:blank');
+              user_pref('browser.sessionstore.resume_from_crash', false);
+              user_pref('datareporting.policy.dataSubmissionEnabled', false);
+              user_pref('media.navigator.streams.fake', true);
+              user_pref('media.navigator.permission.disabled', true);
+            """, encoding='utf-8')
+
+            process, client = smoke.start_firefox(profile, marionette_port, log)
+            client.socket.settimeout(40)
+            client.command('WebDriver:NewSession', {'sessionId': '', 'capabilities': None})
+            client.command('WebDriver:SetTimeouts', {
+                'script': 30000, 'pageLoad': 30000, 'implicit': 0,
+            })
+            client.command('WebDriver:Navigate', {'url': url})
+
+            initial = client.execute("""
+              return {
+                button: Boolean(document.getElementById('camera-open')),
+                icon: Boolean(document.querySelector('#camera-open .camera-icon')),
+                label: document.querySelector('.camera-label').textContent,
+                coordinatesPreserved: Boolean(document.getElementById('coord-lat')),
+                calibrationPreserved: Boolean(document.querySelector('.calibration-btn')),
+                cameraAfterCalibration: Boolean(document.querySelector('.calibration-row + .camera-row')),
+              };
+            """)
+            assert initial['button'] and initial['icon'], initial
+            assert initial['label'] == 'Sternhimmel fotografieren', initial
+            assert initial['coordinatesPreserved'] and initial['calibrationPreserved'], initial
+            assert initial['cameraAfterCalibration'], initial
+
+            # Zählt die echten Aufrufe und merkt sich den Stream für die
+            # Prüfung, dass die Kamera nach Aufnahme und Schließen stoppt.
+            client.execute("""
+              window.__nativeGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+              window.__cameraRequests = [];
+              window.__countingGetUserMedia = function (constraints) {
+                window.__cameraRequests.push(constraints);
+                return window.__nativeGetUserMedia(constraints).then(function (stream) {
+                  window.__lastCameraStream = stream;
+                  return stream;
+                });
+              };
+              navigator.mediaDevices.getUserMedia = window.__countingGetUserMedia;
+              document.getElementById('camera-open').click();
+            """)
+            ready = wait_for_camera(client)
+            requests = client.execute('return window.__cameraRequests;')
+            assert len(requests) == 1, requests
+            assert requests[0]['audio'] is False, requests
+            assert requests[0]['video']['facingMode']['ideal'] == 'environment', requests
+            print('1. Kamera-Knopf öffnet die Live-Vorschau über getUserMedia:', ready)
+
+            client.execute("document.getElementById('camera-capture').click();")
+            captured = wait_for_capture(client)
+            assert captured['width'] > 0 and captured['height'] > 0, captured
+            assert captured['mimeType'] == 'image/jpeg', captured
+            assert isinstance(captured['timestamp'], (int, float)), captured
+            assert captured['dataUrlLength'] > 1000, captured
+            assert captured['previewMatches'] and captured['streamStopped'], captured
+            tracks_stopped = client.execute("""
+              return window.__lastCameraStream.getTracks().every((track) => track.readyState === 'ended');
+            """)
+            assert tracks_stopped, 'Kamera-Tracks laufen nach der Aufnahme weiter'
+            print('2. Standbild wird als JPEG angezeigt und die Kamera stoppt:', {
+                key: value for key, value in captured.items() if key != 'timestamp'
+            })
+
+            client.execute("document.getElementById('camera-retake').click();")
+            wait_for_camera(client)
+            assert client.execute('return window.__cameraRequests.length;') == 2
+            client.execute("document.getElementById('camera-close').click();")
+            closed = client.execute("""
+              return {
+                modalRemoved: !document.getElementById('camera-modal'),
+                tracksStopped: window.__lastCameraStream.getTracks().every((track) => track.readyState === 'ended'),
+                focusReturned: document.activeElement.id === 'camera-open',
+              };
+            """)
+            assert all(closed.values()), closed
+            print('3. Neues Bild und Schließen funktionieren; Stream und Fokus werden korrekt behandelt.')
+
+            # Simuliert eine verweigerte Berechtigung und danach eine erfolgreiche
+            # Wiederholung über den im Fehlerfall sichtbaren Button.
+            client.execute("""
+              navigator.mediaDevices.getUserMedia = function () {
+                return Promise.reject(new DOMException('Verweigert', 'NotAllowedError'));
+              };
+              document.getElementById('camera-open').click();
+            """)
+            denied = wait_for_error(client)
+            assert 'verweigert' in denied['message'], denied
+            assert denied['retryVisible'] and denied['captureHidden'], denied
+
+            client.execute("""
+              navigator.mediaDevices.getUserMedia = window.__countingGetUserMedia;
+              document.getElementById('camera-retake').click();
+            """)
+            wait_for_camera(client)
+            client.execute("document.getElementById('camera-close').click();")
+            print('4. Verweigerte Berechtigung wird erklärt; erneuter Versuch funktioniert:', denied['message'])
+
+            print('BROWSER CAMERA TEST: OK')
+    except Exception:
+        log.seek(0)
+        print('\n--- Firefox-Protokoll ---\n' + log.read()[-12000:])
+        raise
+    finally:
+        if client:
+            try:
+                client.command('Marionette:Quit', {'flags': ['eForceQuit']})
+            except Exception:
+                pass
+            client.close()
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        if server_running:
+            server.shutdown()
+            server.server_close()
+            server_thread.join(timeout=5)
+        log.close()
+
+
+if __name__ == '__main__':
+    run_test()

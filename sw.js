@@ -2,12 +2,13 @@
 
 const CACHE_PREFIX = 'position-';
 const LEGACY_CACHE_PREFIX = 'offline-notes-';
-const CACHE_NAME = `${CACHE_PREFIX}v35`;
+const CACHE_NAME = `${CACHE_PREFIX}v38`;
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './calibration.js',
+  './star_positioning.js',
   './app.js',
   './manifest.webmanifest',
   './icons/favicon.svg',

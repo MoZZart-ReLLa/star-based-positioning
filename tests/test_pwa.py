@@ -124,6 +124,16 @@ class PwaTests(unittest.TestCase):
         app = (ROOT / 'app.js').read_text(encoding='utf-8')
         self.assertNotIn('localStorage', app)
 
+    def test_camera_module_is_wired_into_main_screen(self):
+        app = (ROOT / 'app.js').read_text(encoding='utf-8')
+        camera = (ROOT / 'star_positioning.js').read_text(encoding='utf-8')
+        self.assertIn('StarPositioning.createCameraButton()', app)
+        self.assertIn("button.id = 'camera-open'", camera)
+        self.assertIn('navigator.mediaDevices.getUserMedia', camera)
+        self.assertIn("facingMode: { ideal: 'environment' }", camera)
+        self.assertIn('function captureImage()', camera)
+        self.assertIn('getLastCapture', camera)
+
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:
             with self.subTest(asset=url):
@@ -135,9 +145,9 @@ class PwaTests(unittest.TestCase):
     def test_service_worker_precaches_complete_app_shell(self):
         urls = set(app_shell_urls())
         expected = {
-            './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
-            './icons/favicon.svg', './icons/icon-192.png', './icons/icon-512.png',
-            './icons/apple-touch-icon.png',
+            './', './index.html', './styles.css', './star_positioning.js', './app.js',
+            './manifest.webmanifest', './icons/favicon.svg', './icons/icon-192.png',
+            './icons/icon-512.png', './icons/apple-touch-icon.png',
         }
         self.assertTrue(expected.issubset(urls))
         for url in urls:
@@ -153,7 +163,7 @@ class PwaTests(unittest.TestCase):
                     self.assertGreater(len(response.read()), 0)
 
     def test_runtime_has_no_external_dependencies(self):
-        for name in ('index.html', 'styles.css', 'app.js', 'sw.js', 'manifest.webmanifest'):
+        for name in ('index.html', 'styles.css', 'star_positioning.js', 'app.js', 'sw.js', 'manifest.webmanifest'):
             source = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(file=name):
                 self.assertIsNone(re.search(r'https?://', source), f'Externe URL in {name}')

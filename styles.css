@@ -460,3 +460,142 @@ body {
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+/* --- Kamera auf dem Hauptscreen --- */
+
+.camera-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.camera-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.camera-btn:hover {
+  background: var(--accent-hover);
+  transform: scale(1.06);
+}
+
+.camera-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.camera-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.camera-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* --- Kamerafenster --- */
+
+.camera-overlay {
+  background: rgba(16, 24, 40, 0.72);
+}
+
+.camera-modal {
+  max-width: 520px;
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.camera-stage {
+  position: relative;
+  width: 100%;
+  height: min(56vh, 420px);
+  min-height: 180px;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: #111827;
+}
+
+.camera-video,
+.camera-preview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.camera-video[hidden],
+.camera-preview[hidden],
+.camera-error[hidden],
+.camera-action[hidden] {
+  display: none !important;
+}
+
+.camera-status {
+  min-height: 1.2em;
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.camera-error {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #dc2626;
+  text-align: center;
+}
+
+.camera-action {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  margin-top: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.camera-action.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.camera-action.primary:hover {
+  background: var(--accent-hover);
+}
+
+.camera-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.camera-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

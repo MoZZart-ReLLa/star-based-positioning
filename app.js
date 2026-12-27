@@ -34,8 +34,9 @@
   const savedLatMode = getCookie('latMode');
   const savedFormat = getCookie('format');
 
-  // Schnittstelle zum Kalibrierungsmodul (calibration.js wird davor geladen)
+  // Schnittstellen zu den vor app.js geladenen Modulen
   const Calibration = window.PositionCalibration;
+  const StarPositioning = window.PositionStarPositioning;
 
   const state = {
     latitude: 52.5200,   // Beispiel: Berlin
@@ -257,6 +258,18 @@
     calibRow.appendChild(lastCalib);
     app.appendChild(calibRow);
     Calibration.updateLastCalibration();
+
+    // Kamera-Knopf unter der Kalibrierung
+    if (StarPositioning && typeof StarPositioning.createCameraButton === 'function') {
+      const cameraRow = document.createElement('div');
+      cameraRow.className = 'camera-row';
+      cameraRow.appendChild(StarPositioning.createCameraButton());
+      const cameraLabel = document.createElement('span');
+      cameraLabel.className = 'camera-label';
+      cameraLabel.textContent = 'Sternhimmel fotografieren';
+      cameraRow.appendChild(cameraLabel);
+      app.appendChild(cameraRow);
+    }
 
     // Initiale Anzeige
     updateCoordDisplay();
