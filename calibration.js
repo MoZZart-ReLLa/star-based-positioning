@@ -351,7 +351,7 @@
     }
     if (accEl) {
       accEl.textContent = hasAccuracy
-        ? (data.dirSigmaRad * 180 / Math.PI).toFixed(2).replace('.', ',') + '°'
+        ? (data.dirSigmaRad * 180 / Math.PI).toFixed(4).replace('.', ',') + '°'
         : '';
     }
     // Genauigkeitsblock nur zeigen, wenn eine Genauigkeit vorliegt
@@ -770,7 +770,7 @@
       '<p class="calib-hint"><strong>Kalibrierung abgeschlossen</strong></p>' +
       (result.dirSigmaRad !== undefined
         ? '<div class="calib-axis">Genauigkeit (1σ): ' +
-          (result.dirSigmaRad * 180 / Math.PI).toFixed(2).replace('.', ',') + '°</div>'
+          (result.dirSigmaRad * 180 / Math.PI).toFixed(4).replace('.', ',') + '°</div>'
         : '') +
       '<button type="button" class="calib-action primary" id="calib-done">Speichern</button>';
     document.getElementById('calib-done').addEventListener('click', () => {
