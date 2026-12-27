@@ -6,6 +6,7 @@ interaktive Berechtigungsabfrage nötig. Der echte getUserMedia-Ablauf der App
 wird dennoch durchlaufen.
 """
 
+import json
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ def wait_for_camera(client):
         const video = document.getElementById('camera-video');
         const capture = document.getElementById('camera-capture');
         const error = document.getElementById('camera-error');
-        if (error && !error.hidden) {
+        if (error && !error.hidden && capture && capture.hidden) {
           done({ error: error.textContent });
           return;
         }
@@ -49,6 +50,55 @@ def wait_for_camera(client):
       })();
     """)
     assert result.get('ready'), result
+    return result
+
+
+def wait_for_video(client):
+    result = client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const deadline = Date.now() + 15000;
+      (function check() {
+        const video = document.getElementById('camera-video');
+        const capture = document.getElementById('camera-capture');
+        if (video && video.readyState >= 2 && video.videoWidth > 0) {
+          done({
+            ready: true,
+            captureDisabled: capture.disabled,
+            status: document.getElementById('camera-status').textContent,
+          });
+          return;
+        }
+        if (Date.now() > deadline) {
+          done({ error: 'Timeout beim Warten auf das Video' });
+          return;
+        }
+        setTimeout(check, 100);
+      })();
+    """)
+    assert result.get('ready'), result
+    return result
+
+
+def wait_for_status(client, expected_text):
+    client.execute(f'window.__expectedStatusText = {json.dumps(expected_text)};')
+    result = client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const expected = window.__expectedStatusText;
+      const deadline = Date.now() + 5000;
+      (function check() {
+        const status = document.getElementById('camera-status');
+        if (status && status.textContent.includes(expected)) {
+          done({ matched: true, text: status.textContent });
+          return;
+        }
+        if (Date.now() > deadline) {
+          done({ matched: false, text: status ? status.textContent : '' });
+          return;
+        }
+        setTimeout(check, 100);
+      })();
+    """)
+    assert result.get('matched'), (expected_text, result)
     return result
 
 
@@ -75,6 +125,7 @@ def wait_for_capture(client, expected_count):
             storedCount: window.PositionStarPositioning.getCaptures().length,
             counterText: document.getElementById('camera-counter').textContent,
             latestMatches: capture.dataUrl === frames[frames.length - 1],
+            rawAcceleration: capture.rawAcceleration,
             width: capture.width,
             height: capture.height,
             mimeType: capture.mimeType,
@@ -195,6 +246,38 @@ def run_test():
                 });
               };
               navigator.mediaDevices.getUserMedia = window.__countingGetUserMedia;
+
+              // Simuliert fortlaufende, unveraenderte Rohwerte des Bewegungssensors.
+              window.DeviceMotionEvent = function FakeDeviceMotionEvent() {};
+              window.__rawMotion = { x: 0.1, y: 0.2, z: 9.8 };
+              window.__dispatchRawMotion = function (x, y, z, timestamp) {
+                const sample = typeof x === 'object' ? x : { x: x, y: y, z: z };
+                window.__rawMotion = sample;
+                const event = new Event('devicemotion');
+                Object.defineProperty(event, 'accelerationIncludingGravity', {
+                  value: { x: sample.x, y: sample.y, z: sample.z },
+                });
+                if (typeof timestamp === 'number') {
+                  Object.defineProperty(event, 'timeStamp', { value: timestamp });
+                }
+                window.dispatchEvent(event);
+              };
+              window.__motionTimer = setInterval(function () {
+                window.__dispatchRawMotion(window.__rawMotion);
+              }, 100);
+
+              // Eine gueltige, nicht identische Kalibrierung darf nie auf Rohwerte wirken.
+              window.__calibrationCalls = 0;
+              const originalApplyCalibration = window.PositionCalibration.applyCalibration;
+              window.PositionCalibration.applyCalibration = function (...args) {
+                window.__calibrationCalls += 1;
+                return originalApplyCalibration.apply(this, args);
+              };
+              document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify({
+                matrix: [[2, 0, 0], [0, 3, 0], [0, 0, 4]],
+                vector: [10, 20, 30],
+                timestamp: Date.now(),
+              })) + ';path=/';
               document.getElementById('camera-open').click();
             """)
             ready = wait_for_camera(client)
@@ -280,17 +363,25 @@ def run_test():
 
             client.execute("""
               window.__capturedFrames = [];
-              const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+              window.__originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
               HTMLCanvasElement.prototype.toDataURL = function (...args) {
-                const result = originalToDataURL.apply(this, args);
+                const result = window.__originalToDataURL.apply(this, args);
                 window.__capturedFrames.push(result);
                 return result;
               };
             """)
-            client.execute("document.getElementById('camera-capture').click();")
+            client.execute("""
+              window.__dispatchRawMotion(1.1, 2.2, 9.3);
+              document.getElementById('camera-capture').click();
+            """)
             captured = wait_for_capture(client, 1)
             assert captured['captureCount'] == 1 and captured['latestMatches'], captured
             assert captured['storedCount'] == 1 and captured['counterText'] == '1 Bild', captured
+            first_raw = captured['rawAcceleration']
+            assert abs(first_raw['x'] - 1.1) < 1e-9, first_raw
+            assert abs(first_raw['y'] - 2.2) < 1e-9, first_raw
+            assert abs(first_raw['z'] - 9.3) < 1e-9, first_raw
+            assert isinstance(first_raw['timestamp'], (int, float)), first_raw
             assert captured['width'] > 0 and captured['height'] > 0, captured
             assert captured['mimeType'] == 'image/jpeg', captured
             assert isinstance(captured['timestamp'], (int, float)), captured
@@ -309,6 +400,7 @@ def run_test():
 
             feedback = client.execute("""
               const button = document.getElementById('camera-capture');
+              window.__dispatchRawMotion(4.4, 5.5, 6.6);
               button.click();
               const animation = button.getAnimations().find(
                 (item) => item.animationName === 'camera-shutter-feedback'
@@ -337,6 +429,11 @@ def run_test():
             second = wait_for_capture(client, 2)
             assert second['captureCount'] == 2 and second['latestMatches'], second
             assert second['storedCount'] == 2 and second['counterText'] == '2 Bilder', second
+            second_raw = second['rawAcceleration']
+            assert abs(second_raw['x'] - 4.4) < 1e-9, second_raw
+            assert abs(second_raw['y'] - 5.5) < 1e-9, second_raw
+            assert abs(second_raw['z'] - 6.6) < 1e-9, second_raw
+            assert isinstance(second_raw['timestamp'], (int, float)), second_raw
             assert second['previewAbsent'] and second['videoVisible'], second
             assert second['shutterReady'] and second['retakeHidden'], second
             assert second['feedbackClass'], second
@@ -351,6 +448,42 @@ def run_test():
               );
             """)
             assert stored_matches == [True, True], stored_matches
+            stored_motion = client.execute("""
+              return window.PositionStarPositioning.getCaptures().map((capture) => ({
+                raw: capture.rawAcceleration,
+                imageTimestamp: capture.timestamp,
+              }));
+            """)
+            expected_motion = [(1.1, 2.2, 9.3), (4.4, 5.5, 6.6)]
+            assert len(stored_motion) == 2, stored_motion
+            for index, expected in enumerate(expected_motion):
+                item = stored_motion[index]
+                raw = item['raw']
+                for axis, expected_value in zip(('x', 'y', 'z'), expected):
+                    assert abs(raw[axis] - expected_value) < 1e-9, (index, axis, raw)
+                age = item['imageTimestamp'] - raw['timestamp']
+                assert 0 <= age <= 1000, (index, age)
+
+            assert client.execute('return window.__calibrationCalls;') == 0
+            copy_guard = client.execute("""
+              const all = window.PositionStarPositioning.getCaptures();
+              const last = window.PositionStarPositioning.getLastCapture();
+              all[0].rawAcceleration.x = 999;
+              all[0].dataUrl = 'veraendert';
+              last.rawAcceleration.y = 888;
+              all.length = 0;
+              const reread = window.PositionStarPositioning.getCaptures();
+              return {
+                count: reread.length,
+                firstX: reread[0].rawAcceleration.x,
+                lastY: reread[1].rawAcceleration.y,
+                firstDataUnchanged: reread[0].dataUrl === window.__capturedFrames[0],
+              };
+            """)
+            assert copy_guard['count'] == 2, copy_guard
+            assert abs(copy_guard['firstX'] - 1.1) < 1e-9, copy_guard
+            assert abs(copy_guard['lastY'] - 5.5) < 1e-9, copy_guard
+            assert copy_guard['firstDataUnchanged'], copy_guard
 
             client.execute("document.getElementById('camera-close').click();")
             closed = client.execute("""
@@ -383,7 +516,223 @@ def run_test():
             """)
             wait_for_camera(client)
             client.execute("document.getElementById('camera-close').click();")
-            print('4. Verweigerte Berechtigung wird erklärt; erneuter Versuch funktioniert:', denied['message'])
+            print('4. Verweigerte Kameraberechtigung wird erklärt; erneuter Versuch funktioniert:', denied['message'])
+
+            client.execute("""
+              window.__motionPermissionResults = ['denied', 'granted'];
+              window.DeviceMotionEvent.requestPermission = function () {
+                return Promise.resolve(window.__motionPermissionResults.shift());
+              };
+              document.getElementById('camera-open').click();
+            """)
+            motion_denied = wait_for_error(client)
+            assert 'Bewegungssensor' in motion_denied['message'], motion_denied
+            assert 'Ohne rohe Messwerte wird kein Bild gespeichert' in motion_denied['message'], motion_denied
+            assert motion_denied['retryVisible'] and motion_denied['captureHidden'], motion_denied
+            assert motion_denied['counterText'] == '2 Bilder', motion_denied
+
+            client.execute("document.getElementById('camera-retake').click();")
+            wait_for_camera(client)
+            client.execute("document.getElementById('camera-close').click();")
+            print('5. Motion-Berechtigung denied → granted funktioniert über denselben API-Pfad.')
+
+            # Eine noch pending Berechtigung darf trotz Video und Motion-Events nicht freigeben.
+            client.execute("""
+              window.__resolveMotionPermission = null;
+              window.DeviceMotionEvent.requestPermission = function () {
+                return new Promise((resolve) => {
+                  window.__resolveMotionPermission = resolve;
+                });
+              };
+              document.getElementById('camera-open').click();
+            """)
+            pending_video = wait_for_video(client)
+            assert pending_video['captureDisabled'], pending_video
+            pending_status = wait_for_status(client, 'Berechtigung für Bewegung und Orientierung')
+            assert 'Warte auf die Berechtigung' in pending_status['text'], pending_status
+            pending_guard = client.execute("""
+              const button = document.getElementById('camera-capture');
+              button.disabled = false;
+              window.__dispatchRawMotion(9.1, 9.2, 9.3);
+              button.click();
+              return {
+                count: window.PositionStarPositioning.getCaptures().length,
+                error: document.getElementById('camera-error').textContent,
+                disabled: button.disabled,
+              };
+            """)
+            assert pending_guard['count'] == 2, pending_guard
+            assert 'noch nicht entschieden' in pending_guard['error'], pending_guard
+            assert pending_guard['disabled'], pending_guard
+            client.execute('window.__resolveMotionPermission("granted");')
+            wait_for_camera(client)
+            client.execute("document.getElementById('camera-close').click();")
+            print('6. Pending Motion-Berechtigung sperrt die Aufnahme bis zur Freigabe.')
+
+            # Eine späte Freigabe nach close darf weder UI noch Stream reaktivieren.
+            client.execute("""
+              window.__resolveLateMotion = null;
+              window.DeviceMotionEvent.requestPermission = function () {
+                return new Promise((resolve) => {
+                  window.__resolveLateMotion = resolve;
+                });
+              };
+              document.getElementById('camera-open').click();
+            """)
+            wait_for_video(client)
+            client.execute("""
+              window.__lateStream = window.__lastCameraStream;
+              document.getElementById('camera-close').click();
+              window.__resolveLateMotion('granted');
+            """)
+            late = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              setTimeout(() => done({
+                modalRemoved: !document.getElementById('camera-modal'),
+                tracksStopped: window.__lateStream.getTracks().every((track) => track.readyState === 'ended'),
+                captureCount: window.PositionStarPositioning.getCaptures().length,
+              }), 150);
+            """)
+            assert late['modalRemoved'] and late['tracksStopped'], late
+            assert late['captureCount'] == 2, late
+            print('7. Späte Permission-Auflösung nach close bleibt ohne Wirkung.')
+
+            # Auch getUserMedia wird deferred aufgelöst: erst nach close, dann out of order.
+            client.execute("""
+              delete window.DeviceMotionEvent.requestPermission;
+              window.__deferredCameraRequests = [];
+              navigator.mediaDevices.getUserMedia = function (constraints) {
+                return new Promise((resolve) => {
+                  window.__deferredCameraRequests.push({ constraints: constraints, resolve: resolve });
+                });
+              };
+              window.__resolveDeferredCamera = function (index) {
+                const request = window.__deferredCameraRequests[index];
+                return window.__nativeGetUserMedia(request.constraints).then((stream) => {
+                  request.resolve(stream);
+                  return stream;
+                });
+              };
+              window.PositionStarPositioning.openCamera();
+              window.PositionStarPositioning.closeCamera();
+            """)
+            late_camera = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              window.__resolveDeferredCamera(0).then((stream) => {
+                window.__lateCameraStream = stream;
+                setTimeout(() => done({
+                  modalRemoved: !document.getElementById('camera-modal'),
+                  tracksStopped: stream.getTracks().every((track) => track.readyState === 'ended'),
+                }), 150);
+              });
+            """)
+            assert late_camera['modalRemoved'] and late_camera['tracksStopped'], late_camera
+
+            client.execute("""
+              window.__deferredCameraRequests = [];
+              window.PositionStarPositioning.openCamera();
+              window.PositionStarPositioning.openCamera();
+            """)
+            client.execute("""
+              window.__resolveDeferredCamera(1).then((stream) => {
+                window.__streamB = stream;
+              });
+            """)
+            wait_for_camera(client)
+            client.execute("""
+              window.__resolveDeferredCamera(0).then((stream) => {
+                window.__streamA = stream;
+              });
+            """)
+            out_of_order = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              setTimeout(() => done({
+                currentIsB: document.getElementById('camera-video').srcObject === window.__streamB,
+                aStopped: window.__streamA.getTracks().every((track) => track.readyState === 'ended'),
+                bLive: window.__streamB.getTracks().every((track) => track.readyState === 'live'),
+                captureCount: window.PositionStarPositioning.getCaptures().length,
+              }), 150);
+            """)
+            assert out_of_order['currentIsB'] and out_of_order['aStopped'], out_of_order
+            assert out_of_order['bLive'] and out_of_order['captureCount'] == 2, out_of_order
+            client.execute("""
+              document.getElementById('camera-close').click();
+              navigator.mediaDevices.getUserMedia = window.__countingGetUserMedia;
+            """)
+            print('8. Deferred getUserMedia nach close und out of order wird korrekt verworfen.')
+
+            # Alte und zukünftige Event-Zeitstempel werden verworfen.
+            client.execute("""
+              delete window.DeviceMotionEvent.requestPermission;
+              document.getElementById('camera-open').click();
+            """)
+            wait_for_camera(client)
+            client.execute('clearInterval(window.__motionTimer);')
+            stale = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              const deadline = Date.now() + 3000;
+              (function check() {
+                const button = document.getElementById('camera-capture');
+                if (button.disabled) {
+                  done({ disabled: true });
+                  return;
+                }
+                if (Date.now() > deadline) {
+                  done({ disabled: false });
+                  return;
+                }
+                setTimeout(check, 100);
+              })();
+            """)
+            assert stale['disabled'], stale
+            client.execute('window.__dispatchRawMotion(7.7, 8.8, 9.9);')
+            wait_for_camera(client)
+            old_event = client.execute("""
+              window.__dispatchRawMotion(8.1, 8.2, 8.3, performance.now() - 2000);
+              return { disabled: document.getElementById('camera-capture').disabled };
+            """)
+            assert not old_event['disabled'], old_event
+
+            client.execute('window.__dispatchRawMotion(7.4, 7.5, 7.6);')
+            future_event = client.execute("""
+              window.__dispatchRawMotion(8.4, 8.5, 8.6, performance.now() + 5000);
+              return { disabled: document.getElementById('camera-capture').disabled };
+            """)
+            assert not future_event['disabled'], future_event
+            client.execute("document.getElementById('camera-capture').click();")
+            third = wait_for_capture(client, 3)
+            assert third['captureCount'] == 3 and third['storedCount'] == 3, third
+            assert third['counterText'] == '3 Bilder', third
+            assert abs(third['rawAcceleration']['x'] - 7.4) < 1e-9, third
+            assert abs(third['rawAcceleration']['y'] - 7.5) < 1e-9, third
+            assert abs(third['rawAcceleration']['z'] - 7.6) < 1e-9, third
+            print('9. Alte/zukünftige Events überschreiben ein frisches Referenzsample nicht.')
+
+            # Auch eine zu lange JPEG-Kodierung darf kein Capture mit altem Sample speichern.
+            encoding_guard = client.execute("""
+              HTMLCanvasElement.prototype.toDataURL = function (...args) {
+                const start = Date.now();
+                while (Date.now() - start < 1100) {}
+                return window.__originalToDataURL.apply(this, args);
+              };
+              window.__dispatchRawMotion(6.1, 6.2, 6.3);
+              const button = document.getElementById('camera-capture');
+              button.click();
+              const result = {
+                count: window.PositionStarPositioning.getCaptures().length,
+                counter: document.getElementById('camera-counter').textContent,
+                error: document.getElementById('camera-error').textContent,
+              };
+              HTMLCanvasElement.prototype.toDataURL = window.__originalToDataURL;
+              return result;
+            """)
+            assert encoding_guard['count'] == 3, encoding_guard
+            assert encoding_guard['counter'] == '3 Bilder', encoding_guard
+            assert 'zu alt geworden' in encoding_guard['error'], encoding_guard
+            client.execute("document.getElementById('camera-close').click();")
+            client.execute('clearInterval(window.__motionTimer);')
+            assert client.execute('return window.__calibrationCalls;') == 0
+            print('10. Zu lange JPEG-Kodierung verwirft das Capture statt alte Rohdaten zu speichern.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:

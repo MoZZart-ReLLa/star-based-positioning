@@ -8,6 +8,10 @@
       '<circle cx="12" cy="13" r="4" stroke="currentColor" stroke-width="1.7"/>' +
     '</svg>';
 
+  const MAX_RAW_MOTION_AGE_MS = 1000;
+  const MAX_RAW_MOTION_CLOCK_SKEW_MS = 100;
+  const READY_CHECK_INTERVAL_MS = 500;
+
   let activeRequest = 0;
   let stream = null;
   let overlay = null;
@@ -15,6 +19,12 @@
   let returnFocus = null;
   let previousBodyOverflow = null;
   let captures = [];
+  let rawMotionSample = null;
+  let motionError = null;
+  let motionPermissionState = 'idle';
+  let motionListening = false;
+  let captureReady = false;
+  let readinessTimer = null;
 
   function stopMediaStream(mediaStream) {
     if (!mediaStream) return;
@@ -66,10 +76,42 @@
     }
   }
 
+  function motionErrorMessage(error) {
+    switch (error && error.name) {
+      case 'NotAllowedError':
+      case 'SecurityError':
+        return 'Zugriff auf den Bewegungssensor wurde verweigert. Bitte erlaube „Bewegung und Orientierung“ in den Browser-Einstellungen. Ohne rohe Messwerte wird kein Bild gespeichert.';
+      case 'NotSupportedError':
+        return 'Dieser Browser stellt keine rohen Beschleunigungswerte bereit. Ohne sie wird kein Bild gespeichert.';
+      default:
+        return 'Die rohen Beschleunigungswerte sind nicht verfügbar. Bitte versuche es erneut.';
+    }
+  }
+
+  function stopMotionListener() {
+    if (motionListening) {
+      window.removeEventListener('devicemotion', onRawDeviceMotion);
+      motionListening = false;
+    }
+  }
+
+  function stopMotionUpdates() {
+    stopMotionListener();
+    if (readinessTimer !== null) {
+      clearInterval(readinessTimer);
+      readinessTimer = null;
+    }
+    rawMotionSample = null;
+    motionError = null;
+    motionPermissionState = 'idle';
+    captureReady = false;
+  }
+
   function closeCamera() {
     // Ein später eintreffender Stream einer abgebrochenen Anfrage wird verworfen.
     activeRequest += 1;
     stopStream();
+    stopMotionUpdates();
     if (overlay) {
       overlay.remove();
       overlay = null;
@@ -86,6 +128,7 @@
   function prepareStreamUi() {
     clearError();
     video.hidden = false;
+    captureReady = false;
 
     const capture = document.getElementById('camera-capture');
     capture.hidden = false;
@@ -93,11 +136,12 @@
     const retry = document.getElementById('camera-retake');
     retry.hidden = true;
     retry.textContent = 'Neues Bild';
-    setStatus('Kamera wird geöffnet …');
+    setStatus('Kamera und Bewegungssensor werden geöffnet …');
   }
 
   function handleStreamFailure(error, request) {
     if (request !== activeRequest) return;
+    captureReady = false;
     stopStream();
     const capture = document.getElementById('camera-capture');
     if (capture) {
@@ -113,6 +157,144 @@
     showError(errorMessage(error));
   }
 
+  function freshRawMotion() {
+    if (motionPermissionState !== 'granted' || motionError || !rawMotionSample) return null;
+    const age = Date.now() - rawMotionSample.timestamp;
+    return age >= 0 && age <= MAX_RAW_MOTION_AGE_MS ? rawMotionSample : null;
+  }
+
+  function updateCaptureReadiness() {
+    const capture = document.getElementById('camera-capture');
+    if (!capture || !overlay) return;
+    const videoReady = Boolean(
+      stream && video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0
+    );
+    const ready = videoReady && !motionError && freshRawMotion() !== null;
+    const changed = ready !== captureReady;
+    captureReady = ready;
+    capture.disabled = !ready;
+
+    if (ready) {
+      if (changed) {
+        clearError();
+        setStatus('Kamera und Bewegungssensor bereit. Richte sie auf den Sternhimmel und löse aus.');
+      }
+      return;
+    }
+    if (videoReady && motionPermissionState === 'pending') {
+      setStatus('Warte auf die Berechtigung für Bewegung und Orientierung …');
+    } else if (changed && videoReady && !motionError) {
+      setStatus('Warte auf aktuelle rohe Beschleunigungswerte …');
+    }
+  }
+
+  function rawMotionEventTimestamp(event) {
+    const timestamp = event.timeStamp;
+    if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) {
+      return null;
+    }
+    // Manche Browser liefern Epoch-Millisekunden, andere Zeit seit timeOrigin.
+    if (timestamp > 1000000000000) return timestamp;
+    if (typeof performance !== 'undefined') {
+      if (typeof performance.timeOrigin === 'number') {
+        return performance.timeOrigin + timestamp;
+      }
+      if (typeof performance.now === 'function') {
+        return Date.now() - performance.now() + timestamp;
+      }
+    }
+    return null;
+  }
+
+  function onRawDeviceMotion(event) {
+    if (motionPermissionState !== 'granted') return;
+    const acceleration = event.accelerationIncludingGravity;
+    if (!acceleration || !['x', 'y', 'z'].every((axis) =>
+      typeof acceleration[axis] === 'number' && Number.isFinite(acceleration[axis])
+    )) return;
+
+    const timestamp = rawMotionEventTimestamp(event);
+    const now = Date.now();
+    if (timestamp === null || timestamp > now + MAX_RAW_MOTION_CLOCK_SKEW_MS ||
+        now - timestamp > MAX_RAW_MOTION_AGE_MS) {
+      return;
+    }
+
+    // Bewusst unveraendert und ohne PositionCalibration.applyCalibration().
+    rawMotionSample = {
+      x: acceleration.x,
+      y: acceleration.y,
+      z: acceleration.z,
+      timestamp: Math.min(timestamp, now),
+    };
+    updateCaptureReadiness();
+  }
+
+  function showMotionFailure(error, request) {
+    if (request !== activeRequest) return;
+    motionError = error;
+    motionPermissionState = error && error.name === 'NotSupportedError' ? 'unsupported' : 'denied';
+    captureReady = false;
+    stopMotionListener();
+    activeRequest += 1;
+    stopStream();
+    const capture = document.getElementById('camera-capture');
+    if (capture) {
+      capture.disabled = true;
+      capture.hidden = true;
+    }
+    const retry = document.getElementById('camera-retake');
+    if (retry) {
+      retry.hidden = false;
+      retry.textContent = 'Erneut versuchen';
+    }
+    setStatus('Bewegungssensor nicht verfügbar.');
+    showError(motionErrorMessage(error));
+  }
+
+  function startMotionUpdates(request) {
+    rawMotionSample = null;
+    motionError = null;
+    captureReady = false;
+    stopMotionListener();
+
+    if (typeof DeviceMotionEvent === 'undefined') {
+      showMotionFailure({ name: 'NotSupportedError' }, request);
+      return;
+    }
+
+    if (typeof DeviceMotionEvent.requestPermission !== 'function') {
+      motionPermissionState = 'granted';
+      window.addEventListener('devicemotion', onRawDeviceMotion);
+      motionListening = true;
+      return;
+    }
+
+    // Bis zur ausdruecklichen Freigabe weder Listener noch Aufnahme freigeben.
+    motionPermissionState = 'pending';
+    let permission;
+    try {
+      // Wie getUserMedia direkt im Nutzer-Klick, ohne vorheriges await.
+      permission = DeviceMotionEvent.requestPermission();
+    } catch (error) {
+      showMotionFailure(error, request);
+      return;
+    }
+
+    Promise.resolve(permission).then((result) => {
+      if (request !== activeRequest) return;
+      if (result !== 'granted') {
+        showMotionFailure({ name: 'NotAllowedError' }, request);
+        return;
+      }
+      motionPermissionState = 'granted';
+      motionError = null;
+      window.addEventListener('devicemotion', onRawDeviceMotion);
+      motionListening = true;
+      updateCaptureReadiness();
+    }).catch((error) => showMotionFailure(error, request));
+  }
+
   function handleStream(nextStream, request) {
     if (request !== activeRequest || !overlay || !video) {
       stopMediaStream(nextStream);
@@ -123,9 +305,7 @@
     const currentVideo = video;
     currentVideo.addEventListener('loadeddata', () => {
       if (request !== activeRequest || video !== currentVideo || !currentVideo.videoWidth) return;
-      const capture = document.getElementById('camera-capture');
-      if (capture) capture.disabled = false;
-      setStatus('Kamera bereit. Richte sie auf den Sternhimmel und löse aus.');
+      updateCaptureReadiness();
     }, { once: true });
 
     currentVideo.srcObject = stream;
@@ -144,10 +324,9 @@
     }
   }
 
-  function requestCamera() {
-    const request = ++activeRequest;
+  function requestCamera(request) {
+    if (request !== activeRequest || !overlay || !video) return;
     stopStream();
-    if (!overlay || !video) return;
     prepareStreamUi();
 
     if (!window.isSecureContext || !navigator.mediaDevices ||
@@ -176,6 +355,12 @@
     pendingStream
       .then((nextStream) => handleStream(nextStream, request))
       .catch((error) => handleStreamFailure(error, request));
+  }
+
+  function startCameraAndMotion() {
+    const request = ++activeRequest;
+    startMotionUpdates(request);
+    requestCamera(request);
   }
 
   function showCaptureFeedback(button) {
@@ -208,26 +393,52 @@
       canvas.height = video.videoHeight;
       const context = canvas.getContext('2d');
       if (!context) throw new Error('Canvas ist nicht verfügbar');
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const rawAcceleration = freshRawMotion();
+      if (!rawAcceleration) {
+        const message = motionPermissionState === 'pending'
+          ? 'Die Berechtigung für Bewegung und Orientierung ist noch nicht entschieden. Das Bild wurde nicht gespeichert.'
+          : 'Es liegt kein aktueller roher Beschleunigungsmesswert vor. Das Bild wurde nicht gespeichert.';
+        showError(message);
+        updateCaptureReadiness();
+        return;
+      }
 
+      // Der Bildzeitstempel gehört zum Frame, nicht erst zur späteren JPEG-Kodierung.
+      const imageTimestamp = Date.now();
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+      const captureAge = imageTimestamp - rawAcceleration.timestamp;
+      const storageAge = Date.now() - rawAcceleration.timestamp;
+      if (captureAge < 0 || captureAge > MAX_RAW_MOTION_AGE_MS ||
+          storageAge < 0 || storageAge > MAX_RAW_MOTION_AGE_MS) {
+        showError('Der rohe Messwert ist während der Aufnahme zu alt geworden. Das Bild wurde nicht gespeichert.');
+        updateCaptureReadiness();
+        return;
+      }
+
       captures.push({
         dataUrl: dataUrl,
         mimeType: 'image/jpeg',
         width: canvas.width,
         height: canvas.height,
-        timestamp: Date.now(),
+        timestamp: imageTimestamp,
+        rawAcceleration: {
+          x: rawAcceleration.x,
+          y: rawAcceleration.y,
+          z: rawAcceleration.z,
+          timestamp: rawAcceleration.timestamp,
+        },
       });
       updateCaptureCounter();
 
       // Live-Vorschau und Stream bleiben für direkte Folgeaufnahmen aktiv.
       const capture = document.getElementById('camera-capture');
       capture.hidden = false;
-      capture.disabled = false;
       showCaptureFeedback(capture);
       const retry = document.getElementById('camera-retake');
       retry.hidden = true;
       setStatus('Bild aufgenommen. Die Kamera bleibt für das nächste Bild aktiv.');
+      updateCaptureReadiness();
     } catch (error) {
       showError('Das Bild konnte nicht aufgenommen werden. Bitte versuche es erneut.');
     }
@@ -268,7 +479,7 @@
 
     modal.querySelector('#camera-close').addEventListener('click', closeCamera);
     modal.querySelector('#camera-capture').addEventListener('click', captureImage);
-    modal.querySelector('#camera-retake').addEventListener('click', requestCamera);
+    modal.querySelector('#camera-retake').addEventListener('click', startCameraAndMotion);
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) closeCamera();
     });
@@ -283,7 +494,8 @@
     previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     buildCameraModal();
-    requestCamera();
+    readinessTimer = setInterval(updateCaptureReadiness, READY_CHECK_INTERVAL_MS);
+    startCameraAndMotion();
     const closeButton = document.getElementById('camera-close');
     if (closeButton) closeButton.focus();
   }
@@ -300,6 +512,12 @@
     return button;
   }
 
+  function copyCapture(capture) {
+    return Object.assign({}, capture, {
+      rawAcceleration: Object.assign({}, capture.rawAcceleration),
+    });
+  }
+
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && overlay) closeCamera();
   });
@@ -310,12 +528,10 @@
     closeCamera: closeCamera,
     getLastCapture: function () {
       if (captures.length === 0) return null;
-      return Object.assign({}, captures[captures.length - 1]);
+      return copyCapture(captures[captures.length - 1]);
     },
     getCaptures: function () {
-      return captures.map(function (capture) {
-        return Object.assign({}, capture);
-      });
+      return captures.map(copyCapture);
     },
   };
 })();
