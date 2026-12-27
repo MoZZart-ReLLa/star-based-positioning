@@ -15,6 +15,10 @@
   // Kalibrierstatus (intern)
   let gyroCalibrated = false;
 
+  // Lokale Schwere [m/s²] — Vorgabewert fuer den Ausgleich und die
+  // Umrechnung ohne Kalibrierung. An den eigenen Standort anpassen.
+  const G_LOKAL = 9.81;
+
   // ---------------------------------------------------------------------------
   // Gyroskop-Kalibrierung: 6 Seiten, Beschleunigungssensoren.
   // Der Ausgleich liegt in computeCalibration(measurements) (Gauß-Helmert
@@ -485,7 +489,6 @@
   // ---------------------------------------------------------------------------
   function computeCalibration(measurements) {
     // --- Vorgabewerte (an die lokalen Gegebenheiten anpassen) ---
-    const g_lokal = 9.81;        // lokale Schwere [m/s²]
     // Ausrichtgenauigkeit je Lage [g]: Lagen ohne hervorstehende Kamera
     // oder Knoepfe liegen eben und genau (klein); Lagen auf der Kamera
     // (Display oben) oder auf den Seitenknoepfen kippen staerker (gross).
@@ -559,7 +562,7 @@
     }
 
     // --- Iteration nach Abschn. 10 ---
-    let xi = [g_lokal, 0, g_lokal, 0, 0, g_lokal, 0, 0, 0]; // idealer Sensor
+    let xi = [G_LOKAL, 0, G_LOKAL, 0, 0, G_LOKAL, 0, 0, 0]; // idealer Sensor
     let e0 = new Array(36).fill(0);                          // [e_y; e_a]
     let Ninv = null, eHat = e0, iterations = 0;
 
@@ -806,16 +809,20 @@
   // zeilenweise). Oeffentlich ueber window.PositionCalibration
   // aufrufbar, auch aus anderen Files:
   //   PositionCalibration.applyCalibration({ x, y, z })
+  // Ergebnis immer in g-Einheiten (Schwere hat Laenge ~1).
   // Ohne gueltige Kalibrierung wird ein perfekter Sensor angenommen:
-  // M = Einheitsmatrix und b = Nullvektor, die Korrektur ist dann die
-  // Identität (Rohwert bleibt unveraendert). Mit Kalibrierung ist das
-  // Ergebnis in g-Einheiten (Laenge ~1), ohne Kalibrierung bleibt es
-  // der Rohwert in m/s².
+  // Dieser misst 1 g als G_LOKAL m/s², also M = G_LOKAL * I und b = 0.
+  // Die Korrektur ist dann C = M^-1 = I / G_LOKAL, d = 0, d. h. der
+  // Rohwert wird lediglich durch G_LOKAL geteilt (m/s² -> g).
   function applyCalibration(raw) {
     const cal = getLastCalibration();
     const valid = !!(cal && cal.matrix && cal.vector &&
       cal.matrix.length === 3 && cal.vector.length === 3);
-    const C = valid ? cal.matrix : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const C = valid ? cal.matrix : [
+      [1 / G_LOKAL, 0, 0],
+      [0, 1 / G_LOKAL, 0],
+      [0, 0, 1 / G_LOKAL],
+    ];
     const d = valid ? cal.vector : [0, 0, 0];
     const out = [];
     for (let i = 0; i < 3; i++) {
