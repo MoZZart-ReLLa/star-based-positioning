@@ -333,6 +333,18 @@ def run_test():
 
               // Simuliert fortlaufende, unveraenderte Rohwerte des Bewegungssensors.
               window.DeviceMotionEvent = function FakeDeviceMotionEvent() {};
+              window.__motionListenerAdds = 0;
+              window.__motionListenerRemoves = 0;
+              window.__originalAddEventListener = window.addEventListener.bind(window);
+              window.__originalRemoveEventListener = window.removeEventListener.bind(window);
+              window.addEventListener = function (type, listener, options) {
+                if (type === 'devicemotion') window.__motionListenerAdds += 1;
+                return window.__originalAddEventListener(type, listener, options);
+              };
+              window.removeEventListener = function (type, listener, options) {
+                if (type === 'devicemotion') window.__motionListenerRemoves += 1;
+                return window.__originalRemoveEventListener(type, listener, options);
+              };
               window.__rawMotion = { x: 0.1, y: 0.2, z: 9.8 };
               window.__dispatchRawMotion = function (x, y, z, timestamp) {
                 const sample = typeof x === 'object' ? x : { x: x, y: y, z: z };
@@ -659,6 +671,7 @@ def run_test():
 
             client.execute("""
               window.__motionPermissionResults = ['denied', 'granted'];
+              window.__motionRetryCameraCount = window.__cameraRequests.length;
               window.DeviceMotionEvent.requestPermission = function () {
                 return Promise.resolve(window.__motionPermissionResults.shift());
               };
@@ -669,17 +682,47 @@ def run_test():
             assert 'Ohne rohe Messwerte wird kein Bild gespeichert' in motion_denied['message'], motion_denied
             assert motion_denied['retryVisible'] and motion_denied['captureHidden'], motion_denied
             assert motion_denied['counterText'] == '2 Bilder', motion_denied
+            wait_for_video(client)
+            motion_retry_visible = client.execute("""
+              window.__motionRetryStream = window.__lastCameraStream;
+              const button = document.getElementById('camera-motion-retry');
+              return {
+                visible: !button.hidden && !button.disabled,
+                cameraRequests: window.__cameraRequests.length,
+                expectedCameraRequests: window.__motionRetryCameraCount + 1,
+                streamLive: window.__motionRetryStream.getTracks().every((track) => track.readyState === 'live'),
+              };
+            """)
+            assert motion_retry_visible['visible'], motion_retry_visible
+            assert motion_retry_visible['cameraRequests'] == motion_retry_visible['expectedCameraRequests'], motion_retry_visible
+            assert motion_retry_visible['streamLive'], motion_retry_visible
 
-            client.execute("document.getElementById('camera-retake').click();")
+            # Der Sensor-Retry darf keinen zweiten Kamera-Request auslösen.
+            client.execute("document.getElementById('camera-motion-retry').click();")
             wait_for_camera(client)
+            motion_retried = client.execute("""
+              return {
+                cameraRequests: window.__cameraRequests.length,
+                expectedCameraRequests: window.__motionRetryCameraCount + 1,
+                sameStream: window.__lastCameraStream === window.__motionRetryStream,
+                streamLive: window.__motionRetryStream.getTracks().every((track) => track.readyState === 'live'),
+              };
+            """)
+            assert motion_retried['cameraRequests'] == motion_retried['expectedCameraRequests'], motion_retried
+            assert motion_retried['sameStream'] and motion_retried['streamLive'], motion_retried
             client.execute("document.getElementById('camera-close').click();")
-            print('5. Motion-Berechtigung denied → granted funktioniert über denselben API-Pfad.')
+            print('5. Motion-Denied bleibt mit Live-Kamera behandelbar; Sensor-Retry ohne neuen Kamera-Request.')
 
-            # Eine pending Berechtigung darf weder Kamera noch Listener starten.
-            # Erst nach "granted" darf getUserMedia aufgerufen werden.
+            # Pending sperrt Listener und Aufnahme, aber nicht den direkten
+            # Kamera-Request aus der ursprünglichen Nutzer-Geste.
             client.execute("""
+              if (window.__motionTimer) {
+                clearInterval(window.__motionTimer);
+                window.__motionTimer = null;
+              }
               window.__resolveMotionPermission = null;
               window.__pendingCameraRequestCount = window.__cameraRequests.length;
+              window.__pendingListenerAdds = window.__motionListenerAdds;
               window.__pendingPermissionCalls = 0;
               window.DeviceMotionEvent.requestPermission = function () {
                 window.__pendingPermissionCalls += 1;
@@ -691,6 +734,7 @@ def run_test():
             """)
             pending_status = wait_for_status(client, 'Berechtigung für Bewegung und Orientierung')
             assert 'Warte auf die Berechtigung' in pending_status['text'], pending_status
+            wait_for_video(client)
             pending_guard = client.execute("""
               const button = document.getElementById('camera-capture');
               window.__dispatchRawMotion(9.1, 9.2, 9.3);
@@ -699,23 +743,43 @@ def run_test():
                 disabled: button.disabled,
                 permissionCalls: window.__pendingPermissionCalls,
                 cameraRequests: window.__cameraRequests.length,
-                expectedCameraRequests: window.__pendingCameraRequestCount,
+                expectedCameraRequests: window.__pendingCameraRequestCount + 1,
+                listenerAdds: window.__motionListenerAdds,
+                expectedListenerAdds: window.__pendingListenerAdds,
               };
             """)
             assert pending_guard['count'] == 2, pending_guard
             assert pending_guard['disabled'], pending_guard
             assert pending_guard['permissionCalls'] == 1, pending_guard
             assert pending_guard['cameraRequests'] == pending_guard['expectedCameraRequests'], pending_guard
+            assert pending_guard['listenerAdds'] == pending_guard['expectedListenerAdds'], pending_guard
             client.execute('window.__resolveMotionPermission("granted");')
+            granted_status = wait_for_status(client, 'Warte auf aktuelle rohe Beschleunigungswerte')
+            assert 'Warte auf aktuelle rohe Beschleunigungswerte' in granted_status['text'], granted_status
+            client.execute("""
+              window.__motionTimer = setInterval(function () {
+                window.__dispatchRawMotion(window.__rawMotion);
+              }, 100);
+            """)
             wait_for_camera(client)
-            assert client.execute('return window.__cameraRequests.length;') == pending_guard['expectedCameraRequests'] + 1
+            granted_listener = client.execute("""
+              return {
+                listenerAdds: window.__motionListenerAdds,
+                expectedListenerAdds: window.__pendingListenerAdds + 1,
+                cameraRequests: window.__cameraRequests.length,
+                expectedCameraRequests: window.__pendingCameraRequestCount + 1,
+              };
+            """)
+            assert granted_listener['listenerAdds'] == granted_listener['expectedListenerAdds'], granted_listener
+            assert granted_listener['cameraRequests'] == granted_listener['expectedCameraRequests'], granted_listener
             client.execute("document.getElementById('camera-close').click();")
-            print('6. Pending Motion-Berechtigung sperrt Kamera und Listener bis zur Freigabe.')
+            print('6. Pending sperrt Listener/Aufnahme; Kamera-Geste und Grant-Reihenfolge bleiben korrekt.')
 
-            # Eine späte Freigabe nach close darf weder UI noch Kamera reaktivieren.
+            # Eine späte Freigabe nach close darf weder Listener noch UI reaktivieren.
             client.execute("""
               window.__resolveLateMotion = null;
               window.__lateCameraRequestCount = window.__cameraRequests.length;
+              window.__lateListenerAdds = window.__motionListenerAdds;
               window.DeviceMotionEvent.requestPermission = function () {
                 return new Promise((resolve) => {
                   window.__resolveLateMotion = resolve;
@@ -724,7 +788,9 @@ def run_test():
               document.getElementById('camera-open').click();
             """)
             wait_for_status(client, 'Berechtigung für Bewegung und Orientierung')
+            wait_for_video(client)
             client.execute("""
+              window.__lateStream = window.__lastCameraStream;
               document.getElementById('camera-close').click();
               window.__resolveLateMotion('granted');
             """)
@@ -732,15 +798,19 @@ def run_test():
               const done = arguments[arguments.length - 1];
               setTimeout(() => done({
                 modalRemoved: !document.getElementById('camera-modal'),
+                tracksStopped: window.__lateStream.getTracks().every((track) => track.readyState === 'ended'),
                 cameraRequests: window.__cameraRequests.length,
-                expectedCameraRequests: window.__lateCameraRequestCount,
+                expectedCameraRequests: window.__lateCameraRequestCount + 1,
+                listenerAdds: window.__motionListenerAdds,
+                expectedListenerAdds: window.__lateListenerAdds,
                 captureCount: window.PositionStarPositioning.getCaptures().length,
               }), 150);
             """)
-            assert late['modalRemoved'], late
+            assert late['modalRemoved'] and late['tracksStopped'], late
             assert late['cameraRequests'] == late['expectedCameraRequests'], late
+            assert late['listenerAdds'] == late['expectedListenerAdds'], late
             assert late['captureCount'] == 2, late
-            print('7. Späte Permission-Auflösung nach close startet keine Kamera.')
+            print('7. Späte Permission-Auflösung nach close startet weder Listener noch UI.')
 
             # Auch getUserMedia wird deferred aufgelöst: erst nach close, dann out of order.
             client.execute("""
@@ -907,6 +977,96 @@ def run_test():
             client.execute("document.getElementById('camera-close').click();")
             client.execute('clearInterval(window.__motionTimer);')
             print('11. Fehlende Frame-Zeit-API verhindert eine scheinbar präzise Interpolation.')
+
+            # Ein retainter Retake-Button darf nach close keine Null-UI mehr anfassen.
+            client.execute("document.getElementById('camera-open').click();")
+            wait_for_video(client)
+            detached = client.execute("""
+              window.__detachedRetake = document.getElementById('camera-retake');
+              window.__detachedStream = window.__lastCameraStream;
+              document.getElementById('camera-close').click();
+              let error = null;
+              try {
+                window.__detachedRetake.click();
+              } catch (caught) {
+                error = String(caught);
+              }
+              return {
+                error: error,
+                modalRemoved: !document.getElementById('camera-modal'),
+                tracksStopped: window.__detachedStream.getTracks().every((track) => track.readyState === 'ended'),
+              };
+            """)
+            assert detached['error'] is None, detached
+            assert detached['modalRemoved'] and detached['tracksStopped'], detached
+
+            # Ein überlappender Neustart stoppt den alten Stream sofort,
+            # auch wenn die neue Motion-Berechtigung noch pending ist.
+            client.execute("document.getElementById('camera-open').click();")
+            wait_for_video(client)
+            overlap = client.execute("""
+              window.__overlapOldStream = window.__lastCameraStream;
+              window.__overlapRequestCount = window.__cameraRequests.length;
+              window.__overlapListenerAdds = window.__motionListenerAdds;
+              window.__resolveOverlapMotion = null;
+              window.DeviceMotionEvent.requestPermission = function () {
+                return new Promise((resolve) => {
+                  window.__resolveOverlapMotion = resolve;
+                });
+              };
+              document.getElementById('camera-retake').click();
+              return {
+                oldTracksStopped: window.__overlapOldStream.getTracks().every((track) => track.readyState === 'ended'),
+                cameraRequests: window.__cameraRequests.length,
+                expectedCameraRequests: window.__overlapRequestCount + 1,
+                modalPresent: Boolean(document.getElementById('camera-modal')),
+              };
+            """)
+            assert overlap['oldTracksStopped'], overlap
+            assert overlap['cameraRequests'] == overlap['expectedCameraRequests'], overlap
+            assert overlap['modalPresent'], overlap
+            client.execute("""
+              document.getElementById('camera-close').click();
+              window.__resolveOverlapMotion('granted');
+            """)
+            overlap_late = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              setTimeout(() => done({
+                modalRemoved: !document.getElementById('camera-modal'),
+                listenerAdds: window.__motionListenerAdds,
+                expectedListenerAdds: window.__overlapListenerAdds,
+              }), 150);
+            """)
+            assert overlap_late['modalRemoved'], overlap_late
+            assert overlap_late['listenerAdds'] == overlap_late['expectedListenerAdds'], overlap_late
+            print('12. Verwaister Retake und überlappender Neustart sind racesicher.')
+
+            # Auch ein Kamera-Fehler nach erteilter Motion-Freigabe räumt den Listener auf.
+            client.execute("""
+              window.__failureListenerAdds = window.__motionListenerAdds;
+              window.__failureListenerRemoves = window.__motionListenerRemoves;
+              window.DeviceMotionEvent.requestPermission = function () {
+                return Promise.resolve('granted');
+              };
+              navigator.mediaDevices.getUserMedia = function () {
+                return Promise.reject(new DOMException('Verweigert', 'NotAllowedError'));
+              };
+              document.getElementById('camera-open').click();
+            """)
+            camera_failure = wait_for_error(client)
+            assert 'Kamera' in camera_failure['message'], camera_failure
+            listener_cleanup = client.execute_async("""
+              const done = arguments[arguments.length - 1];
+              setTimeout(() => done({
+                activeBefore: window.__failureListenerAdds - window.__failureListenerRemoves,
+                activeAfter: window.__motionListenerAdds - window.__motionListenerRemoves,
+                captureCount: window.PositionStarPositioning.getCaptures().length,
+              }), 150);
+            """)
+            assert listener_cleanup['activeAfter'] == listener_cleanup['activeBefore'], listener_cleanup
+            assert listener_cleanup['captureCount'] == 3, listener_cleanup
+            client.execute("document.getElementById('camera-close').click();")
+            print('13. Kamera-Fehler nach Motion-Grant entfernt den Sensor-Listener.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:

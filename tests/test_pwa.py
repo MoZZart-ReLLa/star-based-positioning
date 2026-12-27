@@ -143,6 +143,8 @@ class PwaTests(unittest.TestCase):
         self.assertIn('requestVideoFrameCallback', camera)
         self.assertIn('accelerationIncludingGravity', camera)
         self.assertIn('DeviceMotionEvent.requestPermission', camera)
+        self.assertIn('camera-motion-retry', camera)
+        self.assertIn('function retryMotionPermission', camera)
         self.assertIn('camera-counter', camera)
         self.assertIn('showCaptureFeedback(capture)', camera)
         self.assertIn('camera-shutter-core', camera)
