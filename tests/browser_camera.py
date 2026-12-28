@@ -256,14 +256,20 @@ def run_test():
               return {
                 button: Boolean(document.getElementById('camera-open')),
                 icon: Boolean(document.querySelector('#camera-open .camera-icon')),
-                label: document.querySelector('.camera-label').textContent,
+                labelAbsent: !document.querySelector('.camera-label'),
+                galleryButton: Boolean(document.getElementById('gallery-open')),
+                galleryModalAbsent: !document.getElementById('gallery-modal'),
+                galleryIcon: Boolean(document.querySelector('#gallery-open .gallery-icon')),
+                galleryAfterCamera: document.getElementById('camera-open').nextElementSibling === document.getElementById('gallery-open'),
                 coordinatesPreserved: Boolean(document.getElementById('coord-lat')),
                 calibrationPreserved: Boolean(document.querySelector('.calibration-btn')),
                 cameraAfterCalibration: Boolean(document.querySelector('.calibration-row + .camera-row')),
               };
             """)
             assert initial['button'] and initial['icon'], initial
-            assert initial['label'] == 'Sternhimmel fotografieren', initial
+            assert initial['labelAbsent'], initial
+            assert initial['galleryButton'] and initial['galleryModalAbsent'], initial
+            assert initial['galleryIcon'] and initial['galleryAfterCamera'], initial
             assert initial['coordinatesPreserved'] and initial['calibrationPreserved'], initial
             assert initial['cameraAfterCalibration'], initial
 
@@ -1236,6 +1242,181 @@ def run_test():
             client.execute("document.getElementById('camera-close').click();")
             client.execute('clearInterval(window.__motionTimer);')
             print('15. Kamera-Fehler bei pending Motion teilt die native Anfrage ohne Duplikat.')
+
+            # Galerie mit den drei zuvor aufgenommenen Bildern: Einzel- und
+            # Gesamtauswahl sind Toggles, Löschen verändert denselben Bestand.
+            client.execute("""
+              document.getElementById('gallery-open').focus();
+              document.getElementById('gallery-open').click();
+            """)
+            gallery_initial = client.execute("""
+              const captures = window.PositionStarPositioning.getCaptures();
+              const items = Array.from(document.querySelectorAll('.gallery-item'));
+              return {
+                modalPresent: Boolean(document.getElementById('gallery-modal')),
+                itemCount: items.length,
+                ids: items.map((item) => item.dataset.captureId),
+                expectedIds: captures.map((capture) => String(capture.id)),
+                imagesMatch: items.every((item, index) =>
+                  item.querySelector('img').getAttribute('src') === captures[index].dataUrl
+                ),
+                countText: document.getElementById('gallery-count').textContent,
+                selectAllText: document.getElementById('gallery-select-all').textContent,
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                emptyHidden: document.getElementById('gallery-empty').hidden,
+                bodyOverflow: document.body.style.overflow,
+              };
+            """)
+            assert gallery_initial['modalPresent'] and gallery_initial['itemCount'] == 3, gallery_initial
+            assert gallery_initial['ids'] == gallery_initial['expectedIds'], gallery_initial
+            assert gallery_initial['imagesMatch'], gallery_initial
+            assert gallery_initial['countText'] == '3 Bilder', gallery_initial
+            assert gallery_initial['selectAllText'] == 'Alle auswählen', gallery_initial
+            assert gallery_initial['deleteDisabled'] and gallery_initial['emptyHidden'], gallery_initial
+            assert gallery_initial['bodyOverflow'] == 'hidden', gallery_initial
+            gallery_ids = gallery_initial['ids']
+
+            client.execute("""
+              window.__staleGalleryItem = document.querySelector('.gallery-item');
+              window.PositionGallery.closeGallery();
+              document.getElementById('gallery-open').focus();
+              document.getElementById('gallery-open').click();
+              window.__staleGalleryItem.click();
+            """)
+            stale_reopen = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                modalPresent: Boolean(document.getElementById('gallery-modal')),
+              };
+            """)
+            assert stale_reopen['selectedIds'] == [] and stale_reopen['deleteDisabled'], stale_reopen
+            assert stale_reopen['itemCount'] == 3 and stale_reopen['modalPresent'], stale_reopen
+
+            client.execute("document.querySelector('.gallery-item').click();")
+            single_selection = client.execute("""
+              const item = document.querySelector('.gallery-item');
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                ariaSelected: item.getAttribute('aria-selected'),
+                selectedClass: item.classList.contains('is-selected'),
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                selectAllText: document.getElementById('gallery-select-all').textContent,
+              };
+            """)
+            assert single_selection['selectedIds'] == [gallery_ids[0]], single_selection
+            assert single_selection['ariaSelected'] == 'true' and single_selection['selectedClass'], single_selection
+            assert not single_selection['deleteDisabled'], single_selection
+            assert single_selection['selectAllText'] == 'Alle auswählen', single_selection
+
+            client.execute("document.querySelector('.gallery-item').click();")
+            single_cleared = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                ariaSelected: document.querySelector('.gallery-item').getAttribute('aria-selected'),
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+              };
+            """)
+            assert single_cleared['selectedIds'] == [], single_cleared
+            assert single_cleared['ariaSelected'] == 'false' and single_cleared['deleteDisabled'], single_cleared
+
+            client.execute("document.getElementById('gallery-select-all').click();")
+            all_selected = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                text: document.getElementById('gallery-select-all').textContent,
+                pressed: document.getElementById('gallery-select-all').getAttribute('aria-pressed'),
+                allMarked: Array.from(document.querySelectorAll('.gallery-item')).every(
+                  (item) => item.getAttribute('aria-selected') === 'true'
+                ),
+              };
+            """)
+            assert all_selected['selectedIds'] == gallery_ids, all_selected
+            assert all_selected['text'] == 'Alle abwählen' and all_selected['pressed'] == 'true', all_selected
+            assert all_selected['allMarked'], all_selected
+
+            client.execute("document.getElementById('gallery-select-all').click();")
+            all_cleared = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                text: document.getElementById('gallery-select-all').textContent,
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                noneMarked: Array.from(document.querySelectorAll('.gallery-item')).every(
+                  (item) => item.getAttribute('aria-selected') === 'false'
+                ),
+              };
+            """)
+            assert all_cleared['selectedIds'] == [], all_cleared
+            assert all_cleared['text'] == 'Alle auswählen' and all_cleared['deleteDisabled'], all_cleared
+            assert all_cleared['noneMarked'], all_cleared
+
+            client.execute("""
+              const items = document.querySelectorAll('.gallery-item');
+              items[0].click();
+              items[1].click();
+              window.__staleAfterDeleteItem = items[0];
+              document.getElementById('gallery-delete').click();
+            """)
+            after_partial_delete = client.execute("""
+              const captures = window.PositionStarPositioning.getCaptures();
+              const items = document.querySelectorAll('.gallery-item');
+              return {
+                remainingIds: captures.map((capture) => String(capture.id)),
+                itemCount: items.length,
+                countText: document.getElementById('gallery-count').textContent,
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+              };
+            """)
+            assert after_partial_delete['remainingIds'] == [gallery_ids[2]], after_partial_delete
+            assert after_partial_delete['itemCount'] == 1, after_partial_delete
+            assert after_partial_delete['countText'] == '1 Bild', after_partial_delete
+            assert after_partial_delete['selectedIds'] == [] and after_partial_delete['deleteDisabled'], after_partial_delete
+
+            client.execute("window.__staleAfterDeleteItem.click();")
+            stale_rerender = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                remainingMarked: document.querySelector('.gallery-item').getAttribute('aria-selected'),
+              };
+            """)
+            assert stale_rerender['selectedIds'] == [] and stale_rerender['deleteDisabled'], stale_rerender
+            assert stale_rerender['remainingMarked'] == 'false', stale_rerender
+
+            client.execute("document.getElementById('gallery-select-all').click();")
+            client.execute("document.getElementById('gallery-select-all').click();")
+            client.execute("document.getElementById('gallery-select-all').click();")
+            client.execute("document.getElementById('gallery-delete').click();")
+            gallery_empty = client.execute("""
+              return {
+                captureCount: window.PositionStarPositioning.getCaptures().length,
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                countText: document.getElementById('gallery-count').textContent,
+                emptyVisible: !document.getElementById('gallery-empty').hidden,
+                gridHidden: document.getElementById('gallery-grid').hidden,
+                selectAllDisabled: document.getElementById('gallery-select-all').disabled,
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                selectAllText: document.getElementById('gallery-select-all').textContent,
+              };
+            """)
+            assert gallery_empty['captureCount'] == 0 and gallery_empty['itemCount'] == 0, gallery_empty
+            assert gallery_empty['countText'] == '0 Bilder', gallery_empty
+            assert gallery_empty['emptyVisible'] and gallery_empty['gridHidden'], gallery_empty
+            assert gallery_empty['selectAllDisabled'] and gallery_empty['deleteDisabled'], gallery_empty
+            assert gallery_empty['selectAllText'] == 'Alle auswählen', gallery_empty
+
+            client.execute("document.getElementById('gallery-close').click();")
+            gallery_closed = client.execute("""
+              return {
+                modalRemoved: !document.getElementById('gallery-modal'),
+                focusReturned: document.activeElement.id === 'gallery-open',
+                bodyOverflowRestored: document.body.style.overflow === '',
+              };
+            """)
+            assert all(gallery_closed.values()), gallery_closed
+            print('16. Galerie zeigt Bilder; Einzel-/Gesamt-Toggles und Löschen funktionieren.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:

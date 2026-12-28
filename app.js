@@ -37,6 +37,7 @@
   // Schnittstellen zu den vor app.js geladenen Modulen
   const Calibration = window.PositionCalibration;
   const StarPositioning = window.PositionStarPositioning;
+  const Gallery = window.PositionGallery;
 
   const state = {
     latitude: 52.5200,   // Beispiel: Berlin
@@ -259,17 +260,17 @@
     app.appendChild(calibRow);
     Calibration.updateLastCalibration();
 
-    // Kamera-Knopf unter der Kalibrierung
+    // Kamera- und Galerie-Knopf unter der Kalibrierung; die Fenster erzeugt
+    // jeweils das eigene Modul erst beim Klick.
+    const cameraRow = document.createElement('div');
+    cameraRow.className = 'camera-row';
     if (StarPositioning && typeof StarPositioning.createCameraButton === 'function') {
-      const cameraRow = document.createElement('div');
-      cameraRow.className = 'camera-row';
       cameraRow.appendChild(StarPositioning.createCameraButton());
-      const cameraLabel = document.createElement('span');
-      cameraLabel.className = 'camera-label';
-      cameraLabel.textContent = 'Sternhimmel fotografieren';
-      cameraRow.appendChild(cameraLabel);
-      app.appendChild(cameraRow);
     }
+    if (Gallery && typeof Gallery.createGalleryButton === 'function') {
+      cameraRow.appendChild(Gallery.createGalleryButton());
+    }
+    if (cameraRow.children.length > 0) app.appendChild(cameraRow);
 
     // Initiale Anzeige
     updateCoordDisplay();

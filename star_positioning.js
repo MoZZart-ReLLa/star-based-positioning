@@ -22,6 +22,7 @@
   let returnFocus = null;
   let previousBodyOverflow = null;
   let captures = [];
+  let nextCaptureId = 1;
   let rawMotionSample = null;
   let rawMotionSamples = [];
   let pendingCapture = null;
@@ -581,6 +582,7 @@
     }
 
     captures.push({
+      id: nextCaptureId++,
       dataUrl: frame.dataUrl,
       mimeType: 'image/jpeg',
       width: frame.width,
@@ -764,7 +766,7 @@
     button.type = 'button';
     button.id = 'camera-open';
     button.className = 'camera-btn';
-    button.setAttribute('aria-label', 'Kamera öffnen und Sternhimmel fotografieren');
+    button.setAttribute('aria-label', 'Kamera öffnen');
     button.title = 'Kamera öffnen';
     button.innerHTML = CAMERA_ICON;
     button.addEventListener('click', openCamera);
@@ -783,6 +785,18 @@
     });
   }
 
+  function deleteCaptures(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return 0;
+    const requested = new Set(ids
+      .filter((id) => id !== null && id !== undefined)
+      .map((id) => String(id)));
+    const previousLength = captures.length;
+    captures = captures.filter((capture) => !requested.has(String(capture.id)));
+    const deleted = previousLength - captures.length;
+    if (deleted > 0) updateCaptureCounter();
+    return deleted;
+  }
+
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && overlay) closeCamera();
   });
@@ -798,6 +812,7 @@
     getCaptures: function () {
       return captures.map(copyCapture);
     },
+    deleteCaptures: deleteCaptures,
     interpolateMotionSamples: interpolateMotionSamples,
   };
 })();

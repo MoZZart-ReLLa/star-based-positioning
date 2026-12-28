@@ -1,0 +1,257 @@
+(() => {
+  'use strict';
+
+  const GALLERY_ICON =
+    '<svg class="gallery-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/>' +
+      '<circle cx="8" cy="9" r="1.5" stroke="currentColor" stroke-width="1.7"/>' +
+      '<path d="m4 17 5-5 4 4 2-2 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '</svg>';
+
+  let overlay = null;
+  let returnFocus = null;
+  let previousBodyOverflow = null;
+  let selectedIds = new Set();
+  let renderGeneration = 0;
+
+  function positioning() {
+    return window.PositionStarPositioning;
+  }
+
+  function getCaptures() {
+    const module = positioning();
+    return module && typeof module.getCaptures === 'function'
+      ? module.getCaptures()
+      : [];
+  }
+
+  function captureKey(capture, index) {
+    return String(capture && capture.id !== undefined ? capture.id : index);
+  }
+
+  function countText(count) {
+    return count === 1 ? '1 Bild' : String(count) + ' Bilder';
+  }
+
+  function closeGallery() {
+    if (overlay) {
+      overlay.remove();
+      overlay = null;
+    }
+    if (previousBodyOverflow !== null) {
+      document.body.style.overflow = previousBodyOverflow;
+      previousBodyOverflow = null;
+    }
+    if (returnFocus && document.contains(returnFocus)) returnFocus.focus();
+    returnFocus = null;
+  }
+
+  function pruneSelection(captures) {
+    const validIds = new Set(captures.map(captureKey));
+    Array.from(selectedIds).forEach((id) => {
+      if (!validIds.has(id)) selectedIds.delete(id);
+    });
+  }
+
+  function updateSelectionUi(captures) {
+    if (!overlay) return;
+    overlay.querySelectorAll('.gallery-item').forEach((item) => {
+      const selected = selectedIds.has(item.dataset.captureId);
+      item.classList.toggle('is-selected', selected);
+      item.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+
+    const allSelected = captures.length > 0 && captures.every((capture, index) =>
+      selectedIds.has(captureKey(capture, index))
+    );
+    const selectAll = document.getElementById('gallery-select-all');
+    if (selectAll) {
+      selectAll.textContent = allSelected ? 'Alle abwählen' : 'Alle auswählen';
+      selectAll.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
+      selectAll.disabled = captures.length === 0;
+    }
+
+    const module = positioning();
+    const deleteButton = document.getElementById('gallery-delete');
+    if (deleteButton) {
+      const canDelete = selectedIds.size > 0 && module &&
+        typeof module.deleteCaptures === 'function';
+      deleteButton.disabled = !canDelete;
+      deleteButton.textContent = selectedIds.size > 0
+        ? 'Auswahl löschen (' + selectedIds.size + ')'
+        : 'Auswahl löschen';
+    }
+
+    const count = document.getElementById('gallery-count');
+    if (count) count.textContent = countText(captures.length);
+  }
+
+  function toggleCapture(id) {
+    if (selectedIds.has(id)) selectedIds.delete(id);
+    else selectedIds.add(id);
+    updateSelectionUi(getCaptures());
+  }
+
+  function toggleAll() {
+    const captures = getCaptures();
+    if (captures.length === 0) return;
+    pruneSelection(captures);
+    const allSelected = captures.every((capture, index) =>
+      selectedIds.has(captureKey(capture, index))
+    );
+    if (allSelected) {
+      selectedIds.clear();
+    } else {
+      captures.forEach((capture, index) => selectedIds.add(captureKey(capture, index)));
+    }
+    updateSelectionUi(captures);
+  }
+
+  function renderGallery() {
+    if (!overlay) return;
+    const currentOverlay = overlay;
+    const generation = ++renderGeneration;
+    const isCurrentItem = () => overlay === currentOverlay && renderGeneration === generation;
+    const captures = getCaptures();
+    pruneSelection(captures);
+    const grid = document.getElementById('gallery-grid');
+    const empty = document.getElementById('gallery-empty');
+    grid.innerHTML = '';
+    grid.hidden = captures.length === 0;
+    empty.hidden = captures.length !== 0;
+
+    captures.forEach((capture, index) => {
+      const id = captureKey(capture, index);
+      const item = document.createElement('div');
+      item.className = 'gallery-item';
+      item.dataset.captureId = id;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', 'false');
+      item.setAttribute('aria-label', 'Bild ' + (index + 1) + ' auswählen');
+      item.tabIndex = 0;
+
+      const image = document.createElement('img');
+      image.className = 'gallery-image';
+      image.src = capture.dataUrl;
+      image.alt = 'Bild ' + (index + 1);
+      image.draggable = false;
+
+      const indicator = document.createElement('span');
+      indicator.className = 'gallery-select-indicator';
+      indicator.setAttribute('aria-hidden', 'true');
+      indicator.textContent = '✓';
+
+      const label = document.createElement('span');
+      label.className = 'gallery-item-label';
+      label.textContent = 'Bild ' + (index + 1);
+
+      item.appendChild(image);
+      item.appendChild(indicator);
+      item.appendChild(label);
+      item.addEventListener('click', () => {
+        if (isCurrentItem()) toggleCapture(id);
+      });
+      item.addEventListener('keydown', (event) => {
+        if (!isCurrentItem()) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          toggleCapture(id);
+        }
+      });
+      grid.appendChild(item);
+    });
+    updateSelectionUi(captures);
+  }
+
+  function deleteSelected() {
+    const captures = getCaptures();
+    pruneSelection(captures);
+    const module = positioning();
+    if (!module || typeof module.deleteCaptures !== 'function' || selectedIds.size === 0) return;
+    module.deleteCaptures(Array.from(selectedIds));
+    selectedIds.clear();
+    renderGallery();
+  }
+
+  function buildGalleryModal() {
+    overlay = document.createElement('div');
+    overlay.className = 'modal-overlay gallery-overlay';
+    overlay.id = 'gallery-modal';
+
+    const modal = document.createElement('div');
+    modal.className = 'modal gallery-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Bildergalerie');
+    modal.innerHTML =
+      '<div class="modal-header gallery-header">' +
+        '<h2 class="modal-title" id="gallery-title">Bildergalerie</h2>' +
+        '<button type="button" class="modal-close" id="gallery-close" aria-label="Galerie schließen">&times;</button>' +
+      '</div>' +
+      '<div class="gallery-toolbar">' +
+        '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
+        '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false">Alle auswählen</button>' +
+        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled>Auswahl löschen</button>' +
+      '</div>' +
+      '<div class="gallery-grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Aufgenommene Bilder"></div>' +
+      '<p class="gallery-empty" id="gallery-empty" hidden>Noch keine Bilder vorhanden.</p>';
+
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+    const currentOverlay = overlay;
+    const isCurrentModal = () => overlay === currentOverlay;
+
+    modal.querySelector('#gallery-close').addEventListener('click', () => {
+      if (isCurrentModal()) closeGallery();
+    });
+    modal.querySelector('#gallery-select-all').addEventListener('click', () => {
+      if (isCurrentModal()) toggleAll();
+    });
+    modal.querySelector('#gallery-delete').addEventListener('click', () => {
+      if (isCurrentModal()) deleteSelected();
+    });
+    overlay.addEventListener('click', (event) => {
+      if (isCurrentModal() && event.target === currentOverlay) closeGallery();
+    });
+    renderGallery();
+  }
+
+  function openGallery() {
+    const focus = document.activeElement;
+    closeGallery();
+    returnFocus = focus && focus !== document.body
+      ? focus
+      : document.getElementById('gallery-open');
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    selectedIds.clear();
+    buildGalleryModal();
+    const closeButton = document.getElementById('gallery-close');
+    if (closeButton) closeButton.focus();
+  }
+
+  function createGalleryButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'gallery-open';
+    button.className = 'camera-btn gallery-btn';
+    button.setAttribute('aria-label', 'Bildergalerie öffnen');
+    button.title = 'Bildergalerie';
+    button.innerHTML = GALLERY_ICON;
+    button.addEventListener('click', openGallery);
+    return button;
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && overlay) closeGallery();
+  });
+
+  window.PositionGallery = {
+    createGalleryButton: createGalleryButton,
+    openGallery: openGallery,
+    closeGallery: closeGallery,
+    getSelectedIds: function () {
+      return Array.from(selectedIds);
+    },
+  };
+})();

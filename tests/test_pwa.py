@@ -161,6 +161,29 @@ class PwaTests(unittest.TestCase):
         self.assertIn('@keyframes camera-shutter-feedback', styles)
         self.assertIn('opacity: 0.25', styles)
 
+    def test_gallery_module_is_wired_into_main_screen(self):
+        app = (ROOT / 'app.js').read_text(encoding='utf-8')
+        camera = (ROOT / 'star_positioning.js').read_text(encoding='utf-8')
+        gallery = (ROOT / 'gallery.js').read_text(encoding='utf-8')
+        styles = (ROOT / 'styles.css').read_text(encoding='utf-8')
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        worker = (ROOT / 'sw.js').read_text(encoding='utf-8')
+        self.assertIn('Gallery.createGalleryButton()', app)
+        self.assertNotIn('cameraLabel', app)
+        self.assertNotIn('Sternhimmel fotografieren', app)
+        self.assertNotIn('.camera-label', styles)
+        self.assertIn("button.id = 'gallery-open'", gallery)
+        self.assertIn("overlay.id = 'gallery-modal'", gallery)
+        self.assertIn('function toggleAll()', gallery)
+        self.assertIn('function deleteSelected()', gallery)
+        self.assertIn('Alle abwählen', gallery)
+        self.assertIn('Alle auswählen', gallery)
+        self.assertIn('deleteCaptures', gallery)
+        self.assertIn('deleteCaptures', camera)
+        self.assertIn('./gallery.js', html)
+        self.assertLess(html.index('./gallery.js'), html.index('./app.js'))
+        self.assertIn('./gallery.js', worker)
+
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:
             with self.subTest(asset=url):
@@ -172,7 +195,7 @@ class PwaTests(unittest.TestCase):
     def test_service_worker_precaches_complete_app_shell(self):
         urls = set(app_shell_urls())
         expected = {
-            './', './index.html', './styles.css', './star_positioning.js', './app.js',
+            './', './index.html', './styles.css', './star_positioning.js', './gallery.js', './app.js',
             './manifest.webmanifest', './icons/favicon.svg', './icons/icon-192.png',
             './icons/icon-512.png', './icons/apple-touch-icon.png',
         }
@@ -190,7 +213,7 @@ class PwaTests(unittest.TestCase):
                     self.assertGreater(len(response.read()), 0)
 
     def test_runtime_has_no_external_dependencies(self):
-        for name in ('index.html', 'styles.css', 'star_positioning.js', 'app.js', 'sw.js', 'manifest.webmanifest'):
+        for name in ('index.html', 'styles.css', 'star_positioning.js', 'gallery.js', 'app.js', 'sw.js', 'manifest.webmanifest'):
             source = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(file=name):
                 self.assertIsNone(re.search(r'https?://', source), f'Externe URL in {name}')
