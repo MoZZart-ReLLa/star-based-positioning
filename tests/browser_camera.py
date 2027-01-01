@@ -1518,24 +1518,6 @@ def run_test():
             assert all_cleared['text'] == 'Alle' and all_cleared['deleteDisabled'], all_cleared
             assert all_cleared['noneMarked'], all_cleared
 
-            client.execute("document.querySelector('.gallery-item').click();")
-            partial_before = client.execute('return window.PositionGallery.getSelectedIds();')
-            assert partial_before == [gallery_ids[0]], partial_before
-            client.execute("document.getElementById('gallery-select-all').click();")
-            partial_after = client.execute("""
-              return {
-                selectedIds: window.PositionGallery.getSelectedIds(),
-                deleteDisabled: document.getElementById('gallery-delete').disabled,
-                allUnmarked: Array.from(document.querySelectorAll('.gallery-item')).every(
-                  (item) => item.getAttribute('aria-selected') === 'false'
-                ),
-                selectAllPressed: document.getElementById('gallery-select-all').getAttribute('aria-pressed'),
-              };
-            """)
-            assert partial_after['selectedIds'] == [], partial_after
-            assert partial_after['deleteDisabled'] and partial_after['allUnmarked'], partial_after
-            assert partial_after['selectAllPressed'] == 'false', partial_after
-
             client.execute("""
               const items = document.querySelectorAll('.gallery-item');
               items[0].click();
@@ -1732,6 +1714,21 @@ def run_test():
             assert marked_view['itemCount'] == 2 and marked_view['warningCount'] == 2, marked_view
             assert marked_view['filterText'] == 'Alle Bilder' and marked_view['filterPressed'] == 'true', marked_view
             assert marked_view['countText'] == '2 markierte Bilder' and marked_view['emptyHidden'], marked_view
+
+            client.execute("document.getElementById('gallery-filter-marked').click();")
+            client.execute("document.querySelectorAll('.gallery-item')[2].click();")
+            hidden_selected = client.execute('return window.PositionGallery.getSelectedIds();')
+            assert hidden_selected == ['synthetic-sky'], hidden_selected
+            client.execute("document.getElementById('gallery-filter-marked').click();")
+            hidden_pruned = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+              };
+            """)
+            assert hidden_pruned['selectedIds'] == [], hidden_pruned
+            assert hidden_pruned['itemCount'] == 2 and hidden_pruned['deleteDisabled'], hidden_pruned
 
             client.execute("document.getElementById('gallery-select-all').click();")
             marked_selected = client.execute("""

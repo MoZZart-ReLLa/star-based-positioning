@@ -191,9 +191,8 @@
     setDeleteLabel(selectedIds.size > 0
       ? 'Auswahl löschen (' + selectedIds.size + ')'
       : 'Auswahl löschen');
-    const allCaptures = getCaptures();
     const markedSelectedCount = Array.from(selectedIds).filter((id) =>
-      allCaptures.some((capture, index) => captureKey(capture, index) === id && isMarkedCapture(capture))
+      captures.some((capture, index) => captureKey(capture, index) === id && isMarkedCapture(capture))
     ).length;
     const unmarkButton = document.getElementById('gallery-unmark');
     if (unmarkButton) {
@@ -216,22 +215,23 @@
   function toggleCapture(id) {
     cancelDeleteHold();
     const allCaptures = getCaptures();
-    pruneSelection(allCaptures);
+    const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
+    pruneSelection(captures);
     if (selectedIds.has(id)) selectedIds.delete(id);
     else selectedIds.add(id);
-    updateSelectionUi(visibleCaptures(), allCaptures.length);
+    updateSelectionUi(captures, allCaptures.length);
   }
 
   function toggleAll() {
     cancelDeleteHold();
     const allCaptures = getCaptures();
-    pruneSelection(allCaptures);
     const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
+    pruneSelection(captures);
     if (captures.length === 0) return;
-    const anySelected = captures.some((capture, index) =>
+    const allSelected = captures.every((capture, index) =>
       selectedIds.has(captureKey(capture, index))
     );
-    if (anySelected) {
+    if (allSelected) {
       captures.forEach((capture, index) => selectedIds.delete(captureKey(capture, index)));
     } else {
       captures.forEach((capture, index) => selectedIds.add(captureKey(capture, index)));
@@ -242,11 +242,12 @@
   function unmarkSelected() {
     cancelDeleteHold();
     const allCaptures = getCaptures();
-    pruneSelection(allCaptures);
+    const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
+    pruneSelection(captures);
     const module = positioning();
     if (!module || typeof module.clearSkyMarking !== 'function') return;
     const markedIds = Array.from(selectedIds).filter((id) =>
-      allCaptures.some((capture, index) => captureKey(capture, index) === id && isMarkedCapture(capture))
+      captures.some((capture, index) => captureKey(capture, index) === id && isMarkedCapture(capture))
     );
     if (markedIds.length === 0) return;
     module.clearSkyMarking(markedIds);
@@ -261,8 +262,8 @@
     const generation = ++renderGeneration;
     const isCurrentItem = () => overlay === currentOverlay && renderGeneration === generation;
     const allCaptures = getCaptures();
-    pruneSelection(allCaptures);
     const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
+    pruneSelection(captures);
     const grid = document.getElementById('gallery-grid');
     const empty = document.getElementById('gallery-empty');
     const filterButton = document.getElementById('gallery-filter-marked');
@@ -342,7 +343,8 @@
 
   function deleteSelected() {
     cancelDeleteHold();
-    const captures = getCaptures();
+    const allCaptures = getCaptures();
+    const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
     pruneSelection(captures);
     const module = positioning();
     if (!module || typeof module.deleteCaptures !== 'function' || selectedIds.size === 0) return;
