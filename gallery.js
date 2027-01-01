@@ -10,6 +10,17 @@
 
   const DELETE_HOLD_MS = 1000;
 
+  const MARKED_FILTER_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M12 5.2 20 19 H4 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' +
+    '</svg>';
+
+  const UNMARK_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M12 5.2 20 19 H4 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' +
+      '<path d="M5 5 19 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+    '</svg>';
+
   let overlay = null;
   let returnFocus = null;
   let previousBodyOverflow = null;
@@ -165,11 +176,15 @@
     ).length;
     const unmarkButton = document.getElementById('gallery-unmark');
     if (unmarkButton) {
-      unmarkButton.disabled = markedSelectedCount === 0 || !module ||
-        typeof module.clearSkyMarking !== 'function';
-      unmarkButton.textContent = markedSelectedCount > 0
+      const unmarkText = markedSelectedCount > 0
         ? 'Markierung entfernen (' + markedSelectedCount + ')'
         : 'Markierung entfernen';
+      unmarkButton.disabled = markedSelectedCount === 0 || !module ||
+        typeof module.clearSkyMarking !== 'function';
+      unmarkButton.setAttribute('aria-label', unmarkText);
+      unmarkButton.title = unmarkText;
+      const hiddenLabel = unmarkButton.querySelector('.visually-hidden');
+      if (hiddenLabel) hiddenLabel.textContent = unmarkText;
     }
     const count = document.getElementById('gallery-count');
     if (count) {
@@ -233,8 +248,15 @@
     const empty = document.getElementById('gallery-empty');
     const filterButton = document.getElementById('gallery-filter-marked');
     if (filterButton) {
-      filterButton.textContent = showMarkedOnly ? 'Alle Bilder' : 'Nur markierte';
+      const filterText = showMarkedOnly ? 'Alle Bilder' : 'Nur markierte';
+      const filterLabel = showMarkedOnly
+        ? 'Alle Bilder anzeigen'
+        : 'Nur markierte Bilder anzeigen';
       filterButton.setAttribute('aria-pressed', showMarkedOnly ? 'true' : 'false');
+      filterButton.setAttribute('aria-label', filterLabel);
+      filterButton.title = filterLabel;
+      const hiddenLabel = filterButton.querySelector('.visually-hidden');
+      if (hiddenLabel) hiddenLabel.textContent = filterText;
     }
     grid.innerHTML = '';
     grid.hidden = captures.length === 0;
@@ -327,14 +349,20 @@
       '</div>' +
       '<div class="gallery-toolbar">' +
         '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
-        '<button type="button" class="gallery-action" id="gallery-filter-marked" aria-pressed="false">Nur markierte</button>' +
         '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false">Alle auswählen</button>' +
-        '<button type="button" class="gallery-action" id="gallery-unmark" disabled>Markierung entfernen</button>' +
         '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled>' +
           '<span class="gallery-delete-label">Auswahl löschen</span>' +
           '<span class="gallery-delete-progress" aria-hidden="true">' +
             '<span class="gallery-delete-progress-label">Auswahl löschen</span>' +
           '</span>' +
+        '</button>' +
+        '<button type="button" class="gallery-action gallery-icon-btn" id="gallery-filter-marked" aria-pressed="false" aria-label="Nur markierte Bilder anzeigen" title="Nur markierte Bilder anzeigen">' +
+          MARKED_FILTER_ICON +
+          '<span class="visually-hidden">Nur markierte</span>' +
+        '</button>' +
+        '<button type="button" class="gallery-action gallery-icon-btn" id="gallery-unmark" aria-label="Markierung entfernen" title="Markierung entfernen" disabled>' +
+          UNMARK_ICON +
+          '<span class="visually-hidden">Markierung entfernen</span>' +
         '</button>' +
       '</div>' +
       '<div class="gallery-grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Aufgenommene Bilder"></div>' +

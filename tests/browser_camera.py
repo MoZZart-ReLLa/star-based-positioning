@@ -1769,6 +1769,44 @@ def run_test():
             """)
             print('18. Galerie-Filter zeigt nur Markierte und Markierung lässt sich entfernen.')
 
+            layout = client.execute("""
+              document.getElementById('gallery-open').click();
+              const toolbar = document.querySelector('.gallery-toolbar');
+              const toolbarStyle = getComputedStyle(toolbar);
+              const ids = ['gallery-select-all', 'gallery-delete', 'gallery-filter-marked', 'gallery-unmark'];
+              const buttons = ids.map((id) => document.getElementById(id));
+              const rects = buttons.map((button) => button.getBoundingClientRect());
+              const filterStyle = getComputedStyle(document.getElementById('gallery-filter-marked'));
+              const unmarkStyle = getComputedStyle(document.getElementById('gallery-unmark'));
+              const filterIcon = document.querySelector('#gallery-filter-marked svg');
+              const unmarkIcon = document.querySelector('#gallery-unmark svg');
+              return {
+                display: toolbarStyle.display,
+                flexWrap: toolbarStyle.flexWrap,
+                childIds: Array.from(toolbar.children).map((child) => child.id || child.className),
+                tops: rects.map((rect) => rect.top),
+                lefts: rects.map((rect) => rect.left),
+                filterSize: [filterStyle.width, filterStyle.height, filterStyle.borderRadius],
+                unmarkSize: [unmarkStyle.width, unmarkStyle.height, unmarkStyle.borderRadius],
+                filterPath: filterIcon && filterIcon.querySelector('path') ? {
+                  fill: filterIcon.querySelector('path').getAttribute('fill'),
+                  stroke: getComputedStyle(filterIcon.querySelector('path')).stroke,
+                } : null,
+                unmarkPathCount: unmarkIcon ? unmarkIcon.querySelectorAll('path').length : 0,
+              };
+            """)
+            assert layout['display'] == 'flex' and layout['flexWrap'] == 'nowrap', layout
+            assert layout['childIds'][1:] == ['gallery-select-all', 'gallery-delete', 'gallery-filter-marked', 'gallery-unmark'], layout
+            assert max(layout['tops']) - min(layout['tops']) < 1, layout
+            assert all(layout['lefts'][i] <= layout['lefts'][i + 1] for i in range(len(layout['lefts']) - 1)), layout
+            assert layout['filterSize'] == ['36px', '36px', '50%'], layout
+            assert layout['unmarkSize'] == ['36px', '36px', '50%'], layout
+            assert layout['filterPath']['fill'] == 'none', layout
+            assert layout['filterPath']['stroke'] == 'rgb(17, 24, 39)', layout
+            assert layout['unmarkPathCount'] == 2, layout
+            client.execute('window.PositionGallery.closeGallery();')
+            print('19. Galerie-Toolbar hat alle vier Knöpfe in einer Zeile mit runden Dreieck-Icons rechts.')
+
             print('BROWSER CAMERA TEST: OK')
     except Exception:
         log.seek(0)
