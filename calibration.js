@@ -56,7 +56,16 @@
     { id: '-Z', label: 'Display nach unten', hint: 'Lege das Handy mit dem Display nach unten hin.' },
   ];
 
-  const CAL_STATE = { index: 0, measurements: {}, lastMotion: null, samples: [], ready: false, timer: null, sensorReady: false, sensorError: null, stableSince: null };
+  const CAL_STATE = {
+    index: 0, measurements: {}, lastMotion: null, samples: [], ready: false,
+    timer: null, sensorReady: false, sensorError: null, stableSince: null,
+    // Append-Modus (Plus-Knopf): Runde wird zum bestehenden Rohwert-Pool
+    // hinzugefuegt statt eine Neukalibrierung zu ersetzen.
+    appendMode: false,
+    // Messliste der abgeschlossenen Runde, bis sie durch Speichern in den
+    // Pool uebernommen oder durch Abbruch verworfen wird.
+    pendingList: null,
+  };
 
   // Gemeinsamer AudioContext. Wird bereits im Knopf-Klick (Nutzer Geste)
   // erzeugt, damit der Browser die automaticke Tonwiedergabe erlaubt.
@@ -337,6 +346,26 @@
     }
   }
 
+  // Rohwert-Pool: alle Messwerte aller gespeicherten Runden (Cookie
+  // 'gyroCalRaw'). Grundlage fuer den gepoolten Ausgleich beim
+  // Wiederholen von Messungen (Plus-Knopf). Hint: Cookies sind auf
+  // ca. 4 KB begrenzt — bei sehr vielen Runden auf IndexedDB umstellen.
+  function getRawPool() {
+    try {
+      const raw = getCookie('gyroCalRaw');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function setRawPool(list) {
+    document.cookie = 'gyroCalRaw=' + encodeURIComponent(JSON.stringify(list)) +
+      ';path=/;max-age=31536000;samesite=lax';
+  }
+
   function updateLastCalibration() {
     const el = document.getElementById('calib-last-value');
     const accEl = document.getElementById('calib-accuracy-value');
@@ -380,14 +409,37 @@
     return btn;
   }
 
-  function startCalibration() {
+  function startCalibration(append) {
     CAL_STATE.index = 0;
     CAL_STATE.measurements = {};
     CAL_STATE.lastMotion = null;
+    CAL_STATE.appendMode = !!append;
+    CAL_STATE.pendingList = null;
     window.removeEventListener('devicemotion', onDeviceMotion);
     openCalibrationModal();
     renderCalibrationStep();
     initSensorAccess();
+  }
+
+  // Plus-Knopf: Messrunde wiederholen und zum bestehenden Ausgleich
+  // hinzufuegen (gepoolter Ausgleich ueber alle gespeicherten Runden).
+  const ADD_ICON =
+    '<svg class="add-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+    '</svg>';
+
+  function createAddMeasurementButton() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'add-measurement-btn';
+    btn.setAttribute('aria-label', 'Messung wiederholen und zur Kalibrierung hinzufügen');
+    btn.title = 'Messung wiederholen und zur Kalibrierung hinzufügen';
+    btn.innerHTML = ADD_ICON;
+    btn.addEventListener('click', () => {
+      ensureAudioContext();
+      startCalibration(true);
+    });
+    return btn;
   }
 
   function openCalibrationModal() {
@@ -468,26 +520,29 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Gauß-Helmert-Ausgleich der 6-Lagen-Kalibrierung nach Hobiger, Kap. VI,
+  // Gauß-Helmert-Ausgleich der Lagen-Kalibrierung nach Hobiger, Kap. VI,
   // Abschn. 29 (Gl. 29.1-29.19), Konvention A:
   //   y_i = M a_i + b,  M untere Dreiecksmatrix mit positiver Diagonale
   // Unbekannte (9):  xi = [mxx, myx, myy, mzx, mzy, mzz, bx, by, bz]
-  // Beobachtungen (36): 18 Sensorwerte y [m/s²] + 18 Stuetzstellen a [g]
-  // Bedingungen (18):  f_i = y_i - e_y_i - (M (a_i - e_a_i) + b) = 0
-  // Freiheitsgrade: 18 - 9 = 9
+  // Beobachtungen: je Messung 3 Sensorwerte y [m/s²] + 3 Stuetzstellen a [g]
+  // Bedingungen:  je Messung 3,  f_i = y_i - e_y_i - (M (a_i - e_a_i) + b) = 0
+  // Freiheitsgrade: 3N - 9 (N = Anzahl Messungen, bei 6 Lagen also 9)
   //
-  // Input: measurements — { '+X': {x,y,z,std:{x,y,z},n}, '-X': {...}, ... }
+  // Eingabe: messliste — Array mit allen Messungen (auch mehrere Runden):
+  //   [{ lage: '+X', x, y, z, std: { x, y, z }, n }, ...]
+  //   lage: dominante Achse + Vorzeichen ('+X','-X','+Y','-Y','+Z','-Z')
   //   x/y/z: Mittelwerte in m/s²; std: Standardfehler des Mittelwerts je
   //   Kanal, dient als sigma_s; n: Sample-Anzahl.
+  //   Mehrere Messungen derselben Lage sind erlaubt (Wiederholmessungen
+  //   gehen als zusaetzliche Bedingungen in den Ausgleich ein).
   //
-  // Rueckgabe: { matrix: C, vector: d, sigma0, xiStd, iterations }
+  // Rueckgabe: { matrix: C, vector: d, sigma0, xiStd, iterations,
+  //              dirSigmaRad, dirSigma95Rad, SUMaDiag, gMeasured, count: N }
   //   C = M^-1 (3x3, zeilenweise), d = -C b, so dass applyCalibration()
   //   korrigiert = C * roh + d rechnet (Ergebnis in g-Einheiten, Laenge ~1).
-  //   sigma0: Standardabweichung der Gewichtseinheit a posteriori (Soll ~1)
-  //   xiStd:  Standardabweichungen der neun Parameter
   //   null bricht die Kalibrierung mit Hinweis ab.
   // ---------------------------------------------------------------------------
-  function computeCalibration(measurements) {
+  function computeCalibration(messliste) {
     // --- Vorgabewerte (an die lokalen Gegebenheiten anpassen) ---
     // Ausrichtgenauigkeit je Lage [g]: Lagen ohne hervorstehende Kamera
     // oder Knoepfe liegen eben und genau (klein); Lagen auf der Kamera
@@ -506,20 +561,24 @@
       '+Y': [0, 1, 0], '-Y': [0, -1, 0],
       '+Z': [0, 0, 1], '-Z': [0, 0, -1],
     };
-    const keys = Object.keys(REF);
-    if (!keys.every((k) => measurements[k])) return null;
 
-    // Beobachtungsvektoren y, a (je 18) und Varianzen qS, qA (je 18)
+    // N Messungen -> 3N Sensorwerte + 3N Stuetzstellen = 6N Beobachtungen
+    const N = messliste.length;
+    const M3 = 3 * N;   // Skalare pro Beobachtungsgruppe (y bzw. a)
+    if (N < 6) return null;
+    if (!messliste.every((m) => m && REF[m.lage])) return null;
+
+    // Beobachtungsvektoren y, a (je 3N) und Varianzen qS, qA (je 3N)
     const y = [], a = [], qS = [], qA = [];
-    keys.forEach((k) => {
-      const m = measurements[k];
+    messliste.forEach((m) => {
+      const ref = REF[m.lage];
       ['x', 'y', 'z'].forEach((c, j) => {
         y.push(m[c]);
-        a.push(REF[k][j]);
+        a.push(ref[j]);
         const s = m.std ? Math.abs(m.std[c]) : 0;
         const sigma = s > 0 ? s : sigma_sDefault;
         qS.push(sigma * sigma);
-        qA.push(SIGMA_A[k] * SIGMA_A[k]);
+        qA.push(SIGMA_A[m.lage] * SIGMA_A[m.lage]);
       });
     });
 
@@ -563,7 +622,7 @@
 
     // --- Iteration nach Abschn. 10 ---
     let xi = [G_LOKAL, 0, G_LOKAL, 0, 0, G_LOKAL, 0, 0, 0]; // idealer Sensor
-    let e0 = new Array(36).fill(0);                          // [e_y; e_a]
+    let e0 = new Array(2 * M3).fill(0);                     // [e_y; e_a]
     let Ninv = null, eHat = e0, iterations = 0;
 
     for (let iter = 0; iter < 20; iter++) {
@@ -575,11 +634,11 @@
       ];
       const b0 = [xi[6], xi[7], xi[8]];
 
-      // A (18x9) nach Gl. (29.6) und Widerspruch w nach Gl. (29.5)
-      const A = Array.from({ length: 18 }, () => new Array(9).fill(0));
-      const w = new Array(18).fill(0);
-      for (let i = 0; i < 6; i++) {
-        const aBar = [0, 1, 2].map((j) => a[3 * i + j] - e0[18 + 3 * i + j]);
+      // A (3N x 9) nach Gl. (29.6) und Widerspruch w nach Gl. (29.5)
+      const A = Array.from({ length: M3 }, () => new Array(9).fill(0));
+      const w = new Array(M3).fill(0);
+      for (let i = 0; i < N; i++) {
+        const aBar = [0, 1, 2].map((j) => a[3 * i + j] - e0[M3 + 3 * i + j]);
         A[3 * i][0] = -aBar[0]; A[3 * i][6] = -1;
         A[3 * i + 1][1] = -aBar[0]; A[3 * i + 1][2] = -aBar[1]; A[3 * i + 1][7] = -1;
         A[3 * i + 2][3] = -aBar[0]; A[3 * i + 2][4] = -aBar[1];
@@ -588,12 +647,12 @@
         for (let j = 0; j < 3; j++) w[3 * i + j] = y[3 * i + j] - (pred[j] + b0[j]);
       }
 
-      // M̄ = B Q B' = diag(qS) + sigma_a² * blockdiag(M0 M0')
-      // (B = [I18 | -kron(I6,M0)] nach Gl. 29.4, qA = sigma_a² konstant)
+      // M̄ = B Q B' = diag(qS) + blockdiag(qA_i * M0 M0')
+      // (B = [I | -kron(I_N,M0)] nach Gl. 29.4)
       const M0M0t = multiply(M0, transpose(M0));
-      const BQB = Array.from({ length: 18 }, () => new Array(18).fill(0));
-      for (let r = 0; r < 18; r++) BQB[r][r] = qS[r];
-      for (let i = 0; i < 6; i++) {
+      const BQB = Array.from({ length: M3 }, () => new Array(M3).fill(0));
+      for (let r = 0; r < M3; r++) BQB[r][r] = qS[r];
+      for (let i = 0; i < N; i++) {
         for (let r = 0; r < 3; r++) {
           for (let c = 0; c < 3; c++) {
             BQB[3 * i + r][3 * i + c] += qA[3 * i] * M0M0t[r][c];
@@ -605,21 +664,21 @@
 
       // Loesung Gl. (29.17)-(29.19)
       const AtBQBI = multiply(transpose(A), BQBI);
-      const N = multiply(AtBQBI, A);            // A' M̄^-1 A (9x9)
-      Ninv = invert(N);
+      const Nmat = multiply(AtBQBI, A);          // A' M̄^-1 A (9x9)
+      Ninv = invert(Nmat);
       if (!Ninv) return null;
       const dxi = matVec(Ninv, matVec(AtBQBI, w)).map((v) => -v);
       const Adxi = matVec(A, dxi);
       const lambda = matVec(BQBI, w.map((v, r) => v + Adxi[r]));
 
       // e_hat = Q B' lambda  mit  B' lambda = [lambda; -blockdiag(M0') lambda]
-      const eHatNew = new Array(36).fill(0);
-      for (let r = 0; r < 18; r++) eHatNew[r] = qS[r] * lambda[r];   // e_y
+      const eHatNew = new Array(2 * M3).fill(0);
+      for (let r = 0; r < M3; r++) eHatNew[r] = qS[r] * lambda[r];   // e_y
       const M0t = transpose(M0);
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < N; i++) {
         const mtLam = matVec(M0t, [lambda[3 * i], lambda[3 * i + 1], lambda[3 * i + 2]]);
         for (let j = 0; j < 3; j++) {
-          eHatNew[18 + 3 * i + j] = qA[3 * i + j] * (-mtLam[j]);     // e_a
+          eHatNew[M3 + 3 * i + j] = qA[3 * i + j] * (-mtLam[j]);     // e_a
         }
       }
 
@@ -645,10 +704,10 @@
     const d = C.map((row) => -(row[0] * b[0] + row[1] * b[1] + row[2] * b[2]));
 
     // Guete nach Abschn. 11: sigma0 a posteriori und Parametergenauigkeiten
-    const f = 9; // Freiheitsgrade
+    const f = M3 - 9; // Freiheitsgrade: 3N Bedingungen - 9 Unbekannte
     let ePe = 0;
-    for (let j = 0; j < 18; j++) ePe += (eHat[j] * eHat[j]) / qS[j];
-    for (let j = 0; j < 18; j++) ePe += (eHat[18 + j] * eHat[18 + j]) / qA[j];
+    for (let j = 0; j < M3; j++) ePe += (eHat[j] * eHat[j]) / qS[j];
+    for (let j = 0; j < M3; j++) ePe += (eHat[M3 + j] * eHat[M3 + j]) / qA[j];
     const sigma0 = Math.sqrt(ePe / f);
     const xiStd = Ninv
       ? Ninv.map((row, j) => sigma0 * Math.sqrt(Math.abs(row[j])))
@@ -658,14 +717,14 @@
     // Arbeitspunkt: Schwere vertikal, a0 = (0,0,1) in g-Einheiten (|a| = 1).
     // Kovarianz des korrigierten Vektors a = C (y - b):
     //   SUM_a = C SUM_y C'  +  J SUM_xi J'
-    //   SUM_y:  Messrauschen (mittlere Kanalvarianzen der sechs Messungen)
+    //   SUM_y:  Messrauschen (mittlere Kanalvarianzen aller Messungen)
     //   SUM_xi: Parameterkovarianz = sigma0^2 * Q_xi_xi (Q_xi_xi = Ninv)
     //   J = da/dxi mit da/dm_jk = -a_k * (j-te Spalte von C), da/db = -C
     // Am Arbeitspunkt a0 = (0,0,1) tragen nur mzz sowie bx, by, bz bei.
     const sigmaY2 = [0, 1, 2].map((c) => {
       const comp = ['x', 'y', 'z'][c];
-      const variances = keys.map((k) => {
-        const s = measurements[k].std ? Math.abs(measurements[k].std[comp]) : 0;
+      const variances = messliste.map((m) => {
+        const s = m.std ? Math.abs(m.std[comp]) : 0;
         const sigma = s > 0 ? s : sigma_sDefault;
         return sigma * sigma;
       });
@@ -706,6 +765,7 @@
       dirSigma95Rad: 2.45 * dirSigmaRad, // 95 %-Richtungsfehler (Rayleigh, chi2_2 = 5.99)
       SUMaDiag: [SUMa[0][0], SUMa[1][1], SUMa[2][2]],
       gMeasured: gMeasured,
+      count: N,
     };
   }
 
@@ -727,27 +787,34 @@
       }
     }
 
-    // Dominante Achse + Vorzeichen jeder Messung als Referenz auswerten
-    const byKey = {};
-    Object.keys(CAL_STATE.measurements).forEach((stepId) => {
+    // Messliste der aktuellen Runde mit Lage-Zuordnung aufbauen
+    // (Lage = dominante Achse + Vorzeichen aus den Messwerten)
+    const messliste = Object.keys(CAL_STATE.measurements).map((stepId) => {
       const v = CAL_STATE.measurements[stepId];
-      byKey[dominantKey(v)] = v;
+      return { lage: dominantKey(v), x: v.x, y: v.y, z: v.z, std: v.std, n: v.n };
     });
 
     const required = ['+X', '-X', '+Y', '-Y', '+Z', '-Z'];
-    const missing = required.filter((k) => !byKey[k]);
+    const vorhanden = new Set(messliste.map((m) => m.lage));
+    const missing = required.filter((k) => !vorhanden.has(k));
     if (missing.length > 0) {
       renderCalibrationError('Die sechs Achsenrichtungen konnte nicht eindeutig zugeordnet werden (' +
         missing.join(', ') + ' fehlt). Bitte Kalibrierung neu starten und die sechs Lagen deutlich ablegen.');
       return;
     }
 
-    // Ausgleich: die sechs Messwerte an computeCalibration() uebergeben.
-    // Das Ergebnis wird zunaechst nur angezeigt; gespeichert wird es
-    // erst durch den Fertig-Button (saveCalibration).
-    const result = computeCalibration(byKey);
+    // Ausgleich ueber die Messliste. Im Append-Modus (Plus-Knopf) gehen
+    // alle bisher gespeicherten Runden mit ein (gepoolter Ausgleich),
+    // sonst nur die aktuelle Runde (Neukalibrierung ersetzt die alte).
+    // Die Runde wird vorgemerkt und erst durch den Speichern-Button in
+    // den Rohwert-Pool uebernommen (saveCalibration).
+    CAL_STATE.pendingList = messliste;
+    const ausgleichsListe = CAL_STATE.appendMode
+      ? getRawPool().concat(messliste)
+      : messliste;
+    const result = computeCalibration(ausgleichsListe);
     if (!result) {
-      renderCalibrationError('Die Ausgleichsfunktion computeCalibration() ist noch nicht implementiert (siehe app.js).');
+      renderCalibrationError('Der Ausgleich konnte nicht durchgefuehrt werden (siehe computeCalibration).');
       return;
     }
     result.timestamp = Date.now();
@@ -796,6 +863,14 @@
   // Wird erst durch den Fertig-Button nach erfolgreichem Ausgleich
   // ausgeloest; bei Abbruch davor bleibt die alte Kalibrierung gueltig.
   function saveCalibration(result) {
+    // Rohwerte der abgeschlossenen Runde in den Pool uebernehmen:
+    // Append-Modus haengt an, Neukalibrierung ersetzt den Pool. So ent-
+    // spricht der Pool genau den Messungen des gespeicherten Ergebnisses.
+    // Bei Abbruch vor dem Speichern bleibt der Pool unveraendert.
+    const runde = CAL_STATE.pendingList || [];
+    setRawPool(CAL_STATE.appendMode ? getRawPool().concat(runde) : runde);
+    CAL_STATE.pendingList = null;
+
     document.cookie = 'gyroCal=' + encodeURIComponent(JSON.stringify(result)) +
       ';path=/;max-age=31536000;samesite=lax';
     gyroCalibrated = true;
@@ -844,9 +919,11 @@
   // Oeffentliche Schnittstelle fuer app.js
   window.PositionCalibration = {
     createCalibrationButton: createCalibrationButton,
+    createAddMeasurementButton: createAddMeasurementButton,
     updateLastCalibration: updateLastCalibration,
     getLastCalibration: getLastCalibration,
     applyCalibration: applyCalibration,
     isCalibrated: function () { return gyroCalibrated; },
+    getRawPool: getRawPool,
   };
 })();

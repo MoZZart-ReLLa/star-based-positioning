@@ -277,8 +277,8 @@ body {
   -webkit-appearance: none;
   border: none;
   padding: 0;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: #dc2626;
   color: #ffffff;
@@ -304,8 +304,97 @@ body {
 }
 
 .calibration-icon {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
+}
+
+/* --- Zwei Cards nebeneinander unter der Koordinatenkarte --- */
+
+.cards-row {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.side-card {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 16px 14px;
+  box-sizing: border-box;
+}
+
+/* Linke Card fuellt den Rest, rechte Card ist so breit wie ihr Inhalt;
+   zusammen mit der Luecke ergibt das exakt die Breite der Coord-Card. */
+.card-calibration {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+}
+
+.card-media {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.side-card-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Plus-Knopf: gleicher Durchmesser wie die anderen drei Knöpfe (44px) */
+.add-measurement-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.add-measurement-btn:hover {
+  background: var(--accent-hover);
+  transform: scale(1.06);
+}
+
+.add-measurement-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.add-icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* Knöpfe in den Side-Cards nicht schrumpfen lassen */
+.side-card .calibration-btn,
+.side-card .camera-btn,
+.side-card .add-measurement-btn {
+  flex: 0 0 44px;
 }
 
 /* --- Kalibrierungsfenster --- */

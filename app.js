@@ -240,37 +240,61 @@
     card.appendChild(display);
     app.appendChild(card);
 
-    // Kalibrierungsknopf unterhalb der Koordinatenkarte
-    const calibRow = document.createElement('div');
-    calibRow.className = 'calibration-row';
-    calibRow.appendChild(Calibration.createCalibrationButton());
+    // --- Zwei Cards nebeneinander unter der Koordinatenkarte ---
+    // Gesamtbreite inkl. Luecke entspricht der Koordinatenkarte; beide
+    // Cards enden auf gleicher Hoehe (align-items: stretch).
+    const cardsRow = document.createElement('div');
+    cardsRow.className = 'cards-row';
 
+    // Linke Card: Kalibrierung
+    const leftCard = document.createElement('section');
+    leftCard.className = 'side-card card-calibration';
+    leftCard.setAttribute('aria-label', 'Kalibrierung');
+
+    // Zeile 1: Kalibrierungsknopf, daneben Datum der letzten Kalibrierung
+    const calibLine1 = document.createElement('div');
+    calibLine1.className = 'side-card-line';
+    calibLine1.appendChild(Calibration.createCalibrationButton());
     const lastCalib = document.createElement('div');
-    lastCalib.className = 'calib-last';
+    lastCalib.className = 'calib-stack';
     lastCalib.innerHTML =
-      '<span class="calib-stack">' +
-        '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
-        '<span class="calib-last-value" id="calib-last-value"></span>' +
-      '</span>' +
-      '<span class="calib-stack" id="calib-accuracy" style="display:none">' +
-        '<span class="calib-last-label">Genauigkeit (1σ):</span>' +
-        '<span class="calib-last-value" id="calib-accuracy-value"></span>' +
-      '</span>';
-    calibRow.appendChild(lastCalib);
-    app.appendChild(calibRow);
-    Calibration.updateLastCalibration();
+      '<span class="calib-last-label">Letzte Kalibrierung:</span>' +
+      '<span class="calib-last-value" id="calib-last-value"></span>';
+    calibLine1.appendChild(lastCalib);
 
-    // Kamera- und Galerie-Knopf unter der Kalibrierung; die Fenster erzeugt
-    // jeweils das eigene Modul erst beim Klick.
-    const cameraRow = document.createElement('div');
-    cameraRow.className = 'camera-row';
+    // Zeile 2: Plus-Knopf (Messung wiederholen und hinzufuegen),
+    // daneben die Genauigkeit der aktuellen Kalibrierung
+    const calibLine2 = document.createElement('div');
+    calibLine2.className = 'side-card-line';
+    calibLine2.appendChild(Calibration.createAddMeasurementButton());
+    const accuracyBox = document.createElement('div');
+    accuracyBox.className = 'calib-stack';
+    accuracyBox.id = 'calib-accuracy';
+    accuracyBox.style.display = 'none';
+    accuracyBox.innerHTML =
+      '<span class="calib-last-label">Genauigkeit (1σ):</span>' +
+      '<span class="calib-last-value" id="calib-accuracy-value"></span>';
+    calibLine2.appendChild(accuracyBox);
+
+    leftCard.appendChild(calibLine1);
+    leftCard.appendChild(calibLine2);
+
+    // Rechte Card: Kamera- und Galerie-Knopf uebereinander; die Fenster
+    // erzeugt jeweils das eigene Modul erst beim Klick.
+    const rightCard = document.createElement('section');
+    rightCard.className = 'side-card card-media';
+    rightCard.setAttribute('aria-label', 'Kamera und Galerie');
     if (StarPositioning && typeof StarPositioning.createCameraButton === 'function') {
-      cameraRow.appendChild(StarPositioning.createCameraButton());
+      rightCard.appendChild(StarPositioning.createCameraButton());
     }
     if (Gallery && typeof Gallery.createGalleryButton === 'function') {
-      cameraRow.appendChild(Gallery.createGalleryButton());
+      rightCard.appendChild(Gallery.createGalleryButton());
     }
-    if (cameraRow.children.length > 0) app.appendChild(cameraRow);
+
+    cardsRow.appendChild(leftCard);
+    cardsRow.appendChild(rightCard);
+    app.appendChild(cardsRow);
+    Calibration.updateLastCalibration();
 
     // Initiale Anzeige
     updateCoordDisplay();
