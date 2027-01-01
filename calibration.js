@@ -65,6 +65,10 @@
     // Messliste der abgeschlossenen Runde, bis sie durch Speichern in den
     // Pool uebernommen oder durch Abbruch verworfen wird.
     pendingList: null,
+    // Gelernte Zuordnung "angezeigte Seite -> erwartete dominante Achse"
+    // (z. B. '+Z' -> '-Z'). Nur im Append-Modus gesetzt, wenn sie aus der
+    // ersten gespeicherten Runde gelernt werden konnte; sonst null.
+    expectedKeys: null,
   };
 
   // Gemeinsamer AudioContext. Wird bereits im Knopf-Klick (Nutzer Geste)
@@ -118,7 +122,9 @@
 
   // Prueft, ob das Handy auf der vorgesehenen Seite liegt und ruht:
   // - Beschleunigung liegt hauptsächlich auf einer Achse (|dominant| > 90 % des Betrags)
-  // - die dominante Achse und ihr Vorzeichen passen zur vorgesehenen Seite
+  // - im Append-Modus: die dominante Achse und ihr Vorzeichen passen zur
+  //   vorgesehenen Seite (Zuordnung aus der ersten gespeicherten Runde
+  //   gelernt, siehe learnExpectedKeys) — greif ab der ersten Messung
   // - die Messwerte aendern sich ueber 1 Sekunde nur minimal (Stabilitaet)
   function checkPosition() {
     if (CAL_STATE.sensorError) {
@@ -163,8 +169,25 @@
       return { ready: false, text: 'Handy nicht auf einer Seite liegend (achsenfremd).' };
     }
 
-    // Referenz: dominante Achse und Vorzeichen werden aus den Messwerten
-    // ermittelt (siehe finishCalibration), keine starre Vorgabe.
+    // Soll/Ist-Pruefung (nur Append-Modus mit gelernter Zuordnung):
+    // Die gemessene dominante Achse muss zur angezeigten Seite passen.
+    // Greift bereits ab der ersten Messung einer hinzugefuegten Runde,
+    // vor Countdown und Messwertaufnahme: Liegt das Handy auf einer
+    // falschen Seite, wird nicht gemessen, sondern die korrekte Lage
+    // angefordert. Ohne gelernte Zuordnung (Neukalibrierung) entfaellt
+    // die Pruefung und die Lage wird wie bisher aus den Messwerten
+    // ermittelt (siehe finishCalibration).
+    if (CAL_STATE.expectedKeys) {
+      const side = CAL_SIDES[CAL_STATE.index];
+      if (side) {
+        const expected = CAL_STATE.expectedKeys[side.id];
+        const actual = (dominant.value > 0 ? '+' : '-') + dominant.axis;
+        if (expected && actual !== expected) {
+          return { ready: false, text: 'Falsche Seite für diesen Schritt. ' + side.hint };
+        }
+      }
+    }
+
     return { ready: true, text: 'Position stimmt, Handy ruht. Messwert wird automatisch aufgenommen.' };
   }
 
@@ -409,12 +432,42 @@
     return btn;
   }
 
+  // Lernt im Append-Modus die geraetespezifische Zuordnung zwischen
+  // angezeigter Seite (CAL_SIDES) und gemessener dominanter Achse aus der
+  // ersten gespeicherten Runde des Rohwert-Pools. Der Pool besteht aus
+  // 6er-Bloecken in CAL_SIDES-Reihenfolge: captureMeasurement fuegt in
+  // Schritt-Reihenfolge ein, finishCalibration liest Object.keys in
+  // Einfuege-Reihenfolge, saveCalibration haengt Runden an. So wird keine
+  // feste Vorzeichen-Konvention verdrahtet, die auf einem Geraet mit
+  // anderer Zaehlrichtung saemtliche Messungen blockieren wuerde.
+  // Liefert null, wenn keine gueltige Zuordnung gelernt werden kann
+  // (dann entfaellt die Soll/Ist-Pruefung, z. B. bei erster Kalibrierung).
+  function learnExpectedKeys(append) {
+    if (!append) return null;
+    const pool = getRawPool();
+    if (pool.length < CAL_SIDES.length) return null;
+    const learned = {};
+    for (let i = 0; i < CAL_SIDES.length; i++) {
+      const entry = pool[i];
+      if (!entry || !entry.lage) return null;
+      learned[CAL_SIDES[i].id] = entry.lage;
+    }
+    // Plausibilitaet: Die erste Runde muss alle sechs Richtungen
+    // eindeutig abgedeckt haben (finishCalibration erzwingt das beim
+    // Speichern). Bei korrupten Daten keine Pruefung durchfuehren.
+    const distinct = {};
+    Object.keys(learned).forEach((k) => { distinct[learned[k]] = true; });
+    if (Object.keys(distinct).length !== CAL_SIDES.length) return null;
+    return learned;
+  }
+
   function startCalibration(append) {
     CAL_STATE.index = 0;
     CAL_STATE.measurements = {};
     CAL_STATE.lastMotion = null;
     CAL_STATE.appendMode = !!append;
     CAL_STATE.pendingList = null;
+    CAL_STATE.expectedKeys = learnExpectedKeys(CAL_STATE.appendMode);
     window.removeEventListener('devicemotion', onDeviceMotion);
     openCalibrationModal();
     renderCalibrationStep();
