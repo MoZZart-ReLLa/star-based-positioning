@@ -17,8 +17,9 @@
 
   const UNMARK_ICON =
     '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-      '<path d="M12 5.2 20 19 H4 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' +
-      '<path d="M5 5 19 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+      '<path d="M12 7.4 17.4 16.2 H6.6 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' +
+      '<path d="M5.4 5.4 18.6 18.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
     '</svg>';
 
   let overlay = null;

@@ -1778,6 +1778,9 @@ def run_test():
               const rects = buttons.map((button) => button.getBoundingClientRect());
               const filterStyle = getComputedStyle(document.getElementById('gallery-filter-marked'));
               const unmarkStyle = getComputedStyle(document.getElementById('gallery-unmark'));
+              const selectStyle = getComputedStyle(document.getElementById('gallery-select-all'));
+              const deleteStyle = getComputedStyle(document.getElementById('gallery-delete'));
+              const countRect = document.getElementById('gallery-count').getBoundingClientRect();
               const filterIcon = document.querySelector('#gallery-filter-marked svg');
               const unmarkIcon = document.querySelector('#gallery-unmark svg');
               return {
@@ -1788,22 +1791,28 @@ def run_test():
                 lefts: rects.map((rect) => rect.left),
                 filterSize: [filterStyle.width, filterStyle.height, filterStyle.borderRadius],
                 unmarkSize: [unmarkStyle.width, unmarkStyle.height, unmarkStyle.borderRadius],
+                selectSize: [selectStyle.width, selectStyle.height],
+                deleteSize: [deleteStyle.width, deleteStyle.height],
+                countToSelect: rects[0].left - countRect.right,
                 filterPath: filterIcon && filterIcon.querySelector('path') ? {
                   fill: filterIcon.querySelector('path').getAttribute('fill'),
                   stroke: getComputedStyle(filterIcon.querySelector('path')).stroke,
                 } : null,
                 unmarkPathCount: unmarkIcon ? unmarkIcon.querySelectorAll('path').length : 0,
+                unmarkCircleCount: unmarkIcon ? unmarkIcon.querySelectorAll('circle').length : 0,
               };
             """)
             assert layout['display'] == 'flex' and layout['flexWrap'] == 'nowrap', layout
             assert layout['childIds'][1:] == ['gallery-select-all', 'gallery-delete', 'gallery-filter-marked', 'gallery-unmark'], layout
-            assert max(layout['tops']) - min(layout['tops']) < 1, layout
+            assert max(layout['tops']) - min(layout['tops']) <= 1, layout
             assert all(layout['lefts'][i] <= layout['lefts'][i + 1] for i in range(len(layout['lefts']) - 1)), layout
             assert layout['filterSize'] == ['36px', '36px', '50%'], layout
             assert layout['unmarkSize'] == ['36px', '36px', '50%'], layout
+            assert layout['selectSize'] == layout['deleteSize'] == ['160px', '38px'], layout
+            assert 0 <= layout['countToSelect'] <= 10, layout
             assert layout['filterPath']['fill'] == 'none', layout
             assert layout['filterPath']['stroke'] == 'rgb(17, 24, 39)', layout
-            assert layout['unmarkPathCount'] == 2, layout
+            assert layout['unmarkPathCount'] == 2 and layout['unmarkCircleCount'] == 1, layout
             client.execute('window.PositionGallery.closeGallery();')
             print('19. Galerie-Toolbar hat alle vier Knöpfe in einer Zeile mit runden Dreieck-Icons rechts.')
 

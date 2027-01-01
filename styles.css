@@ -742,13 +742,13 @@ body {
   flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 12px;
   overflow-x: auto;
 }
 
 .gallery-count {
-  margin-right: 4px;
+  margin-right: 0;
   color: var(--text-secondary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -838,6 +838,18 @@ body {
 .gallery-delete:not(:disabled):hover {
   border-color: #dc2626;
   color: #dc2626;
+}
+
+#gallery-select-all,
+#gallery-delete {
+  flex: 0 0 auto;
+  width: 160px;
+  height: 38px;
+  padding: 9px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .gallery-delete-label {
