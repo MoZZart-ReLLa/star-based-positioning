@@ -53,6 +53,21 @@
     return count === 1 ? '1 markiertes Bild' : String(count) + ' markierte Bilder';
   }
 
+  function setCountText(count, marked) {
+    const element = document.getElementById('gallery-count');
+    if (!element) return;
+    const number = element.querySelector('.gallery-count-number');
+    const label = element.querySelector('.gallery-count-label');
+    const text = marked ? markedCountText(count) : countText(count);
+    if (number) number.textContent = String(count);
+    if (label) {
+      label.textContent = marked
+        ? (count === 1 ? 'markiertes Bild' : 'markierte Bilder')
+        : (count === 1 ? 'Bild' : 'Bilder');
+    }
+    element.setAttribute('aria-label', text);
+  }
+
   function isMarkedCapture(capture) {
     return capture && (capture.skyCheck === 'no-sky' || capture.skyCheck === 'uncertain');
   }
@@ -192,12 +207,10 @@
       const hiddenLabel = unmarkButton.querySelector('.visually-hidden');
       if (hiddenLabel) hiddenLabel.textContent = unmarkText;
     }
-    const count = document.getElementById('gallery-count');
-    if (count) {
-      count.textContent = showMarkedOnly
-        ? markedCountText(captures.length)
-        : countText(typeof totalCount === 'number' ? totalCount : captures.length);
-    }
+    setCountText(
+      showMarkedOnly ? captures.length : (typeof totalCount === 'number' ? totalCount : captures.length),
+      showMarkedOnly
+    );
   }
 
   function toggleCapture(id) {
@@ -354,7 +367,9 @@
         '<button type="button" class="modal-close" id="gallery-close" aria-label="Galerie schließen">&times;</button>' +
       '</div>' +
       '<div class="gallery-toolbar">' +
-        '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
+        '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite">' +
+          '<span class="gallery-count-number"></span> <span class="gallery-count-label"></span>' +
+        '</span>' +
         '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false" aria-label="Alle auswählen" title="Alle auswählen">Alle</button>' +
         '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" aria-label="Auswahl löschen" title="Auswahl löschen" disabled>' +
           '<span class="gallery-delete-label">Löschen</span>' +

@@ -742,16 +742,23 @@ body {
   flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 12px;
 }
 
 .gallery-count {
+  display: inline-block;
   margin-right: 0;
   color: var(--text-secondary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.gallery-count-number {
+  display: inline-block;
+  min-width: 2ch;
+  text-align: right;
 }
 
 .gallery-action.gallery-icon-btn {
