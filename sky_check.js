@@ -5,6 +5,7 @@
   // Ein Sternenhimmel ist dunkel und enthaelt mehrere kleine, helle Punkte.
   const ANALYSIS_MAX_SIZE = 96;
   const MIN_STAR_COMPONENTS = 8;
+  const MIN_UNCERTAIN_STAR_COMPONENTS = 4;
   const MAX_STAR_COMPONENT_PIXELS = 12;
   const MIN_STAR_PEAK_MARGIN = 20;
   const CHECK_TIMEOUT_MS = 5000;
@@ -100,14 +101,18 @@
 
     const brightPixelRatio = brightCount / count;
     const darkPixelRatio = darkCount / count;
-    const isStarrySky = medianLuminance <= 110 &&
-      darkPixelRatio >= 0.35 &&
-      starComponents >= MIN_STAR_COMPONENTS &&
-      brightPixelRatio <= 0.05 &&
-      largeBrightComponents === 0;
+    const darkSky = medianLuminance <= 110 && darkPixelRatio >= 0.35;
+    let status = 'no-sky';
+    if (darkSky && starComponents >= MIN_STAR_COMPONENTS) {
+      // Groessere helle Flaechen (z. B. der Mond) werten ein Sternenbild nicht
+      // als ungueltig, machen die Einordnung aber unsicher.
+      status = largeBrightComponents > 0 ? 'uncertain' : 'sky';
+    } else if (darkSky && starComponents >= MIN_UNCERTAIN_STAR_COMPONENTS) {
+      status = 'uncertain';
+    }
 
     return {
-      status: isStarrySky ? 'sky' : 'no-sky',
+      status: status,
       starComponents: starComponents,
       componentCount: componentCount,
       largeBrightComponents: largeBrightComponents,

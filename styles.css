@@ -920,6 +920,10 @@ body {
   pointer-events: none;
 }
 
+.gallery-warning-uncertain {
+  border-bottom-color: #eab308;
+}
+
 .gallery-empty {
   padding: 32px 12px;
   color: var(--text-secondary);

@@ -827,7 +827,10 @@
 
     Promise.all(pending.map((capture) => (
       Promise.resolve(checker.checkDataUrl(capture.dataUrl)).then((info) => {
-        capture.skyCheck = info && info.status === 'sky' ? 'sky' : 'no-sky';
+        const status = info && (info.status === 'sky' || info.status === 'uncertain')
+          ? info.status
+          : 'no-sky';
+        capture.skyCheck = status;
         capture.skyCheckInfo = info || {
           status: capture.skyCheck,
           reason: 'empty-result',

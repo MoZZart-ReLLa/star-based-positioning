@@ -213,12 +213,17 @@
 
       item.appendChild(image);
       item.appendChild(indicator);
-      if (capture.skyCheck === 'no-sky') {
+      if (capture.skyCheck === 'no-sky' || capture.skyCheck === 'uncertain') {
+        const uncertain = capture.skyCheck === 'uncertain';
+        const warningLabel = uncertain
+          ? 'Sternenhimmel nicht eindeutig erkannt'
+          : 'Kein Sternenhimmel erkannt';
         const warning = document.createElement('span');
-        warning.className = 'gallery-warning';
+        warning.className = uncertain ? 'gallery-warning gallery-warning-uncertain' : 'gallery-warning';
         warning.setAttribute('role', 'img');
-        warning.setAttribute('aria-label', 'Kein Sternenhimmel erkannt');
-        item.setAttribute('aria-label', 'Bild ' + (index + 1) + ' auswählen; kein Sternenhimmel erkannt');
+        warning.setAttribute('aria-label', warningLabel);
+        item.setAttribute('aria-label', 'Bild ' + (index + 1) + ' auswählen; ' +
+          (uncertain ? 'Sternenhimmel nicht eindeutig erkannt' : 'kein Sternenhimmel erkannt'));
         item.appendChild(warning);
       }
       item.appendChild(label);

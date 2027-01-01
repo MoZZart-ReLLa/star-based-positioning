@@ -262,7 +262,9 @@ def wait_for_sky_checks(client, expected_count):
       (function check() {
         const captures = window.PositionStarPositioning.getCaptures();
         const settled = captures.every((capture) =>
-          capture.skyCheck === 'sky' || capture.skyCheck === 'no-sky'
+          capture.skyCheck === 'sky' ||
+          capture.skyCheck === 'uncertain' ||
+          capture.skyCheck === 'no-sky'
         );
         if (captures.length >= window.__expectedSkyChecks && settled) {
           done({
@@ -429,44 +431,45 @@ def run_test():
             print('0. Reine Interpolation: ±40 ms erlaubt, ±51 ms verworfen; Faktor 0,5 bei t=1040.')
 
             sky_cases = client.execute("""
-              function makeCase(background, drawStars, moonSize) {
+              function makeCase(background, starCount, moonSize) {
                 const canvas = document.createElement('canvas');
                 canvas.width = 96;
                 canvas.height = 96;
                 const context = canvas.getContext('2d');
                 context.fillStyle = background;
                 context.fillRect(0, 0, 96, 96);
-                if (drawStars) {
-                  context.fillStyle = '#ffffff';
-                  for (let row = 0; row < 8; row += 1) {
-                    for (let column = 0; column < 8; column += 1) {
-                      context.fillRect(6 + column * 11, 6 + row * 11, 1, 1);
-                    }
+                context.fillStyle = '#ffffff';
+                let placed = 0;
+                for (let row = 0; row < 8 && placed < starCount; row += 1) {
+                  for (let column = 0; column < 8 && placed < starCount; column += 1) {
+                    context.fillRect(6 + column * 11, 6 + row * 11, 1, 1);
+                    placed += 1;
                   }
                 }
                 if (moonSize) {
-                  context.fillStyle = '#ffffff';
                   context.fillRect(30, 30, moonSize, moonSize);
                 }
                 return window.PositionSkyCheck.analyzeImageData(context.getImageData(0, 0, 96, 96));
               }
               return {
-                starry: makeCase('#050914', true, 0),
-                darkNoStars: makeCase('#050914', false, 0),
-                daylight: makeCase('#9cc3e5', true, 0),
-                smallMoon: makeCase('#050914', true, 5),
-                largeMoon: makeCase('#050914', false, 30),
+                starry: makeCase('#050914', 64, 0),
+                fewStars: makeCase('#050914', 4, 0),
+                darkNoStars: makeCase('#050914', 0, 0),
+                daylight: makeCase('#9cc3e5', 64, 0),
+                smallMoon: makeCase('#050914', 64, 5),
+                largeMoon: makeCase('#050914', 0, 30),
               };
             """)
             assert sky_cases['starry']['status'] == 'sky', sky_cases
             assert sky_cases['starry']['starComponents'] >= 8, sky_cases
             assert sky_cases['starry']['darkPixelRatio'] >= 0.35, sky_cases
+            assert sky_cases['fewStars']['status'] == 'uncertain', sky_cases
             assert sky_cases['darkNoStars']['status'] == 'no-sky', sky_cases
             assert sky_cases['daylight']['status'] == 'no-sky', sky_cases
-            assert sky_cases['smallMoon']['status'] == 'no-sky', sky_cases
+            assert sky_cases['smallMoon']['status'] == 'uncertain', sky_cases
             assert sky_cases['smallMoon']['largeBrightComponents'] >= 1, sky_cases
             assert sky_cases['largeMoon']['status'] == 'no-sky', sky_cases
-            print('0b. Stern-Heuristik: dunkle Punkte als Himmel, Tageslicht/ohne Punkte/große helle Fläche nicht.')
+            print('0b. Stern-Heuristik: klarer Himmel, unsichere Fälle und Nicht-Himmel werden unterschieden.')
 
             # Zählt die echten Aufrufe und merkt sich den Stream für die
             # Prüfung, dass die Kamera nach Aufnahme und Schließen stoppt.
@@ -799,7 +802,7 @@ def run_test():
             assert all(closed.values()), closed
             sky_after_close = wait_for_sky_checks(client, 2)
             assert sky_after_close['count'] == 2, sky_after_close
-            assert all(status in ('sky', 'no-sky') for status in sky_after_close['statuses']), sky_after_close
+            assert all(status in ('sky', 'uncertain', 'no-sky') for status in sky_after_close['statuses']), sky_after_close
             assert all(isinstance(info, dict) and isinstance(info.get('starComponents'), (int, float))
                        for info in sky_after_close['infos']), sky_after_close
             print('3. Zweites Bild direkt mit demselben Stream; Schließen stoppt Stream, prüft neue Bilder und stellt Fokus her.')
@@ -1432,8 +1435,8 @@ def run_test():
             assert gallery_initial['selectAllText'] == 'Alle auswählen', gallery_initial
             assert gallery_initial['deleteDisabled'] and gallery_initial['emptyHidden'], gallery_initial
             assert gallery_initial['bodyOverflow'] == 'hidden', gallery_initial
-            assert all(status in ('sky', 'no-sky') for status in gallery_initial['statuses']), gallery_initial
-            expected_warnings = sum(1 for status in gallery_initial['statuses'] if status == 'no-sky')
+            assert all(status in ('sky', 'uncertain', 'no-sky') for status in gallery_initial['statuses']), gallery_initial
+            expected_warnings = sum(1 for status in gallery_initial['statuses'] if status in ('no-sky', 'uncertain'))
             assert gallery_initial['warningCount'] == expected_warnings, gallery_initial
             gallery_ids = gallery_initial['ids']
 
@@ -1608,41 +1611,53 @@ def run_test():
               window.__originalGetCaptures = window.PositionStarPositioning.getCaptures;
               window.__syntheticCaptures = [
                 { id: 'synthetic-no-sky', dataUrl: pixel, skyCheck: 'no-sky' },
+                { id: 'synthetic-uncertain', dataUrl: pixel, skyCheck: 'uncertain' },
                 { id: 'synthetic-sky', dataUrl: pixel, skyCheck: 'sky' },
               ];
               window.PositionStarPositioning.getCaptures = function () {
                 return window.__syntheticCaptures;
               };
               document.getElementById('gallery-open').click();
-              const warning = document.querySelector('.gallery-warning');
-              const warningStyle = warning ? getComputedStyle(warning) : null;
+              const red = document.querySelector('.gallery-warning:not(.gallery-warning-uncertain)');
+              const yellow = document.querySelector('.gallery-warning-uncertain');
+              const redStyle = red ? getComputedStyle(red) : null;
+              const yellowStyle = yellow ? getComputedStyle(yellow) : null;
               const items = Array.from(document.querySelectorAll('.gallery-item'));
               return {
                 modalPresent: Boolean(document.getElementById('gallery-modal')),
                 itemCount: items.length,
                 warningCount: document.querySelectorAll('.gallery-warning').length,
-                warningColor: warningStyle ? warningStyle.borderBottomColor : null,
-                warningTop: warningStyle ? warningStyle.top : null,
-                warningRight: warningStyle ? warningStyle.right : null,
-                warningAria: warning ? warning.getAttribute('aria-label') : null,
-                itemAria: items.length ? items[0].getAttribute('aria-label') : null,
-                skyItemAria: items.length > 1 ? items[1].getAttribute('aria-label') : null,
+                redCount: document.querySelectorAll('.gallery-warning:not(.gallery-warning-uncertain)').length,
+                yellowCount: document.querySelectorAll('.gallery-warning-uncertain').length,
+                redColor: redStyle ? redStyle.borderBottomColor : null,
+                yellowColor: yellowStyle ? yellowStyle.borderBottomColor : null,
+                warningTop: redStyle ? redStyle.top : null,
+                warningRight: redStyle ? redStyle.right : null,
+                redAria: red ? red.getAttribute('aria-label') : null,
+                yellowAria: yellow ? yellow.getAttribute('aria-label') : null,
+                noSkyItemAria: items.length ? items[0].getAttribute('aria-label') : null,
+                uncertainItemAria: items.length > 1 ? items[1].getAttribute('aria-label') : null,
+                skyItemAria: items.length > 2 ? items[2].getAttribute('aria-label') : null,
               };
             """)
-            assert synthetic_gallery['modalPresent'] and synthetic_gallery['itemCount'] == 2, synthetic_gallery
-            assert synthetic_gallery['warningCount'] == 1, synthetic_gallery
-            assert synthetic_gallery['warningColor'] == 'rgb(220, 38, 38)', synthetic_gallery
+            assert synthetic_gallery['modalPresent'] and synthetic_gallery['itemCount'] == 3, synthetic_gallery
+            assert synthetic_gallery['warningCount'] == 2, synthetic_gallery
+            assert synthetic_gallery['redCount'] == 1 and synthetic_gallery['yellowCount'] == 1, synthetic_gallery
+            assert synthetic_gallery['redColor'] == 'rgb(220, 38, 38)', synthetic_gallery
+            assert synthetic_gallery['yellowColor'] == 'rgb(234, 179, 8)', synthetic_gallery
             assert synthetic_gallery['warningTop'] == '6px' and synthetic_gallery['warningRight'] == '6px', synthetic_gallery
-            assert synthetic_gallery['warningAria'] == 'Kein Sternenhimmel erkannt', synthetic_gallery
-            assert 'kein Sternenhimmel erkannt' in synthetic_gallery['itemAria'], synthetic_gallery
-            assert 'kein Sternenhimmel' not in synthetic_gallery['skyItemAria'], synthetic_gallery
+            assert synthetic_gallery['redAria'] == 'Kein Sternenhimmel erkannt', synthetic_gallery
+            assert synthetic_gallery['yellowAria'] == 'Sternenhimmel nicht eindeutig erkannt', synthetic_gallery
+            assert 'kein Sternenhimmel erkannt' in synthetic_gallery['noSkyItemAria'], synthetic_gallery
+            assert 'nicht eindeutig erkannt' in synthetic_gallery['uncertainItemAria'], synthetic_gallery
+            assert 'Sternenhimmel' not in synthetic_gallery['skyItemAria'], synthetic_gallery
             client.execute("""
               window.PositionGallery.closeGallery();
               window.PositionStarPositioning.getCaptures = window.__originalGetCaptures;
               delete window.__originalGetCaptures;
               delete window.__syntheticCaptures;
             """)
-            print('17. Galerie zeigt genau für no-sky-Bilder das rote Warn Dreieck oben rechts.')
+            print('17. Galerie zeigt rote und gelbe Warn Dreiecke nur für no-sky und unsichere Bilder oben rechts.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:
