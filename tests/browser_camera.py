@@ -1432,7 +1432,7 @@ def run_test():
             assert gallery_initial['ids'] == gallery_initial['expectedIds'], gallery_initial
             assert gallery_initial['imagesMatch'], gallery_initial
             assert gallery_initial['countText'] == '3 Bilder', gallery_initial
-            assert gallery_initial['selectAllText'] == 'Alle auswählen', gallery_initial
+            assert gallery_initial['selectAllText'] == 'Alle', gallery_initial
             assert gallery_initial['deleteDisabled'] and gallery_initial['emptyHidden'], gallery_initial
             assert gallery_initial['bodyOverflow'] == 'hidden', gallery_initial
             assert all(status in ('sky', 'uncertain', 'no-sky') for status in gallery_initial['statuses']), gallery_initial
@@ -1472,7 +1472,7 @@ def run_test():
             assert single_selection['selectedIds'] == [gallery_ids[0]], single_selection
             assert single_selection['ariaSelected'] == 'true' and single_selection['selectedClass'], single_selection
             assert not single_selection['deleteDisabled'], single_selection
-            assert single_selection['selectAllText'] == 'Alle auswählen', single_selection
+            assert single_selection['selectAllText'] == 'Alle', single_selection
 
             client.execute("document.querySelector('.gallery-item').click();")
             single_cleared = client.execute("""
@@ -1497,7 +1497,7 @@ def run_test():
               };
             """)
             assert all_selected['selectedIds'] == gallery_ids, all_selected
-            assert all_selected['text'] == 'Alle abwählen' and all_selected['pressed'] == 'true', all_selected
+            assert all_selected['text'] == 'Alle' and all_selected['pressed'] == 'true', all_selected
             assert all_selected['allMarked'], all_selected
 
             client.execute("document.getElementById('gallery-select-all').click();")
@@ -1512,7 +1512,7 @@ def run_test():
               };
             """)
             assert all_cleared['selectedIds'] == [], all_cleared
-            assert all_cleared['text'] == 'Alle auswählen' and all_cleared['deleteDisabled'], all_cleared
+            assert all_cleared['text'] == 'Alle' and all_cleared['deleteDisabled'], all_cleared
             assert all_cleared['noneMarked'], all_cleared
 
             client.execute("""
@@ -1593,7 +1593,7 @@ def run_test():
             assert gallery_empty['countText'] == '0 Bilder', gallery_empty
             assert gallery_empty['emptyVisible'] and gallery_empty['gridHidden'], gallery_empty
             assert gallery_empty['selectAllDisabled'] and gallery_empty['deleteDisabled'], gallery_empty
-            assert gallery_empty['selectAllText'] == 'Alle auswählen', gallery_empty
+            assert gallery_empty['selectAllText'] == 'Alle', gallery_empty
 
             client.execute("document.getElementById('gallery-close').click();")
             gallery_closed = client.execute("""
@@ -1786,6 +1786,7 @@ def run_test():
               return {
                 display: toolbarStyle.display,
                 flexWrap: toolbarStyle.flexWrap,
+                overflowX: toolbarStyle.overflowX,
                 childIds: Array.from(toolbar.children).map((child) => child.id || child.className),
                 tops: rects.map((rect) => rect.top),
                 lefts: rects.map((rect) => rect.left),
@@ -1803,12 +1804,13 @@ def run_test():
               };
             """)
             assert layout['display'] == 'flex' and layout['flexWrap'] == 'nowrap', layout
+            assert layout['overflowX'] != 'auto', layout
             assert layout['childIds'][1:] == ['gallery-select-all', 'gallery-delete', 'gallery-filter-marked', 'gallery-unmark'], layout
             assert max(layout['tops']) - min(layout['tops']) <= 1, layout
             assert all(layout['lefts'][i] <= layout['lefts'][i + 1] for i in range(len(layout['lefts']) - 1)), layout
             assert layout['filterSize'] == ['36px', '36px', '50%'], layout
             assert layout['unmarkSize'] == ['36px', '36px', '50%'], layout
-            assert layout['selectSize'] == layout['deleteSize'] == ['160px', '38px'], layout
+            assert layout['selectSize'] == layout['deleteSize'] == ['72px', '34px'], layout
             assert 0 <= layout['countToSelect'] <= 10, layout
             assert layout['filterPath']['fill'] == 'none', layout
             assert layout['filterPath']['stroke'] == 'rgb(17, 24, 39)', layout

@@ -67,8 +67,10 @@
     if (!button) return;
     const label = button.querySelector('.gallery-delete-label');
     const progressLabel = button.querySelector('.gallery-delete-progress-label');
-    if (label) label.textContent = text;
-    if (progressLabel) progressLabel.textContent = text;
+    if (label) label.textContent = 'Löschen';
+    if (progressLabel) progressLabel.textContent = 'Löschen';
+    button.setAttribute('aria-label', text);
+    button.title = text;
   }
 
   function setDeleteProgress(button, progress) {
@@ -156,8 +158,11 @@
     );
     const selectAll = document.getElementById('gallery-select-all');
     if (selectAll) {
-      selectAll.textContent = allSelected ? 'Alle abwählen' : 'Alle auswählen';
+      const selectLabel = allSelected ? 'Alle abwählen' : 'Alle auswählen';
+      selectAll.textContent = 'Alle';
       selectAll.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
+      selectAll.setAttribute('aria-label', selectLabel);
+      selectAll.title = selectLabel;
       selectAll.disabled = captures.length === 0;
     }
 
@@ -350,11 +355,11 @@
       '</div>' +
       '<div class="gallery-toolbar">' +
         '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
-        '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false">Alle auswählen</button>' +
-        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled>' +
-          '<span class="gallery-delete-label">Auswahl löschen</span>' +
+        '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false" aria-label="Alle auswählen" title="Alle auswählen">Alle</button>' +
+        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" aria-label="Auswahl löschen" title="Auswahl löschen" disabled>' +
+          '<span class="gallery-delete-label">Löschen</span>' +
           '<span class="gallery-delete-progress" aria-hidden="true">' +
-            '<span class="gallery-delete-progress-label">Auswahl löschen</span>' +
+            '<span class="gallery-delete-progress-label">Löschen</span>' +
           '</span>' +
         '</button>' +
         '<button type="button" class="gallery-action gallery-icon-btn" id="gallery-filter-marked" aria-pressed="false" aria-label="Nur markierte Bilder anzeigen" title="Nur markierte Bilder anzeigen">' +

@@ -744,7 +744,6 @@ body {
   align-items: center;
   gap: 6px;
   margin-bottom: 12px;
-  overflow-x: auto;
 }
 
 .gallery-count {
@@ -843,9 +842,9 @@ body {
 #gallery-select-all,
 #gallery-delete {
   flex: 0 0 auto;
-  width: 160px;
-  height: 38px;
-  padding: 9px 10px;
+  width: 72px;
+  height: 34px;
+  padding: 7px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
