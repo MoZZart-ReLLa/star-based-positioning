@@ -1659,6 +1659,116 @@ def run_test():
             """)
             print('17. Galerie zeigt rote und gelbe Warn Dreiecke nur für no-sky und unsichere Bilder oben rechts.')
 
+            filter_test = client.execute("""
+              const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+              window.__originalGetCaptures = window.PositionStarPositioning.getCaptures;
+              window.__originalClearSkyMarking = window.PositionStarPositioning.clearSkyMarking;
+              window.__syntheticCaptures = [
+                { id: 'synthetic-no-sky', dataUrl: pixel, skyCheck: 'no-sky' },
+                { id: 'synthetic-uncertain', dataUrl: pixel, skyCheck: 'uncertain' },
+                { id: 'synthetic-sky', dataUrl: pixel, skyCheck: 'sky' },
+              ];
+              window.PositionStarPositioning.getCaptures = function () {
+                return window.__syntheticCaptures.map((capture) => Object.assign({}, capture));
+              };
+              window.PositionStarPositioning.clearSkyMarking = function (ids) {
+                const requested = new Set(ids.map(String));
+                window.__syntheticCaptures.forEach((capture) => {
+                  if (requested.has(String(capture.id))) capture.skyCheck = 'sky';
+                });
+                document.dispatchEvent(new CustomEvent('position-captures-changed'));
+                return true;
+              };
+              document.getElementById('gallery-open').click();
+              const filter = document.getElementById('gallery-filter-marked');
+              return {
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                warningCount: document.querySelectorAll('.gallery-warning').length,
+                filterText: filter.textContent,
+                filterPressed: filter.getAttribute('aria-pressed'),
+                unmarkDisabled: document.getElementById('gallery-unmark').disabled,
+                unmarkText: document.getElementById('gallery-unmark').textContent,
+                countText: document.getElementById('gallery-count').textContent,
+              };
+            """)
+            assert filter_test['itemCount'] == 3 and filter_test['warningCount'] == 2, filter_test
+            assert filter_test['filterText'] == 'Nur markierte' and filter_test['filterPressed'] == 'false', filter_test
+            assert filter_test['unmarkDisabled'] and filter_test['unmarkText'] == 'Markierung entfernen', filter_test
+            assert filter_test['countText'] == '3 Bilder', filter_test
+
+            client.execute("document.getElementById('gallery-filter-marked').click();")
+            marked_view = client.execute("""
+              const filter = document.getElementById('gallery-filter-marked');
+              return {
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                warningCount: document.querySelectorAll('.gallery-warning').length,
+                filterText: filter.textContent,
+                filterPressed: filter.getAttribute('aria-pressed'),
+                countText: document.getElementById('gallery-count').textContent,
+                emptyHidden: document.getElementById('gallery-empty').hidden,
+              };
+            """)
+            assert marked_view['itemCount'] == 2 and marked_view['warningCount'] == 2, marked_view
+            assert marked_view['filterText'] == 'Alle Bilder' and marked_view['filterPressed'] == 'true', marked_view
+            assert marked_view['countText'] == '2 markierte Bilder' and marked_view['emptyHidden'], marked_view
+
+            client.execute("document.getElementById('gallery-select-all').click();")
+            marked_selected = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                unmarkDisabled: document.getElementById('gallery-unmark').disabled,
+                unmarkText: document.getElementById('gallery-unmark').textContent,
+              };
+            """)
+            assert marked_selected['selectedIds'] == ['synthetic-no-sky', 'synthetic-uncertain'], marked_selected
+            assert not marked_selected['unmarkDisabled'], marked_selected
+            assert marked_selected['unmarkText'] == 'Markierung entfernen (2)', marked_selected
+
+            client.execute("document.getElementById('gallery-unmark').click();")
+            unmarked_view = client.execute("""
+              const filter = document.getElementById('gallery-filter-marked');
+              return {
+                statuses: window.__syntheticCaptures.map((capture) => capture.skyCheck),
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                warningCount: document.querySelectorAll('.gallery-warning').length,
+                emptyVisible: !document.getElementById('gallery-empty').hidden,
+                emptyText: document.getElementById('gallery-empty').textContent,
+                countText: document.getElementById('gallery-count').textContent,
+                filterText: filter.textContent,
+                unmarkDisabled: document.getElementById('gallery-unmark').disabled,
+                selectAllDisabled: document.getElementById('gallery-select-all').disabled,
+              };
+            """)
+            assert unmarked_view['statuses'] == ['sky', 'sky', 'sky'], unmarked_view
+            assert unmarked_view['selectedIds'] == [], unmarked_view
+            assert unmarked_view['itemCount'] == 0 and unmarked_view['warningCount'] == 0, unmarked_view
+            assert unmarked_view['emptyVisible'] and unmarked_view['emptyText'] == 'Keine markierten Bilder vorhanden.', unmarked_view
+            assert unmarked_view['countText'] == '0 markierte Bilder', unmarked_view
+            assert unmarked_view['filterText'] == 'Alle Bilder', unmarked_view
+            assert unmarked_view['unmarkDisabled'] and unmarked_view['selectAllDisabled'], unmarked_view
+
+            client.execute("document.getElementById('gallery-filter-marked').click();")
+            all_again = client.execute("""
+              return {
+                itemCount: document.querySelectorAll('.gallery-item').length,
+                warningCount: document.querySelectorAll('.gallery-warning').length,
+                countText: document.getElementById('gallery-count').textContent,
+                filterText: document.getElementById('gallery-filter-marked').textContent,
+              };
+            """)
+            assert all_again['itemCount'] == 3 and all_again['warningCount'] == 0, all_again
+            assert all_again['countText'] == '3 Bilder' and all_again['filterText'] == 'Nur markierte', all_again
+            client.execute("""
+              window.PositionGallery.closeGallery();
+              window.PositionStarPositioning.getCaptures = window.__originalGetCaptures;
+              window.PositionStarPositioning.clearSkyMarking = window.__originalClearSkyMarking;
+              delete window.__originalGetCaptures;
+              delete window.__originalClearSkyMarking;
+              delete window.__syntheticCaptures;
+            """)
+            print('18. Galerie-Filter zeigt nur Markierte und Markierung lässt sich entfernen.')
+
             print('BROWSER CAMERA TEST: OK')
     except Exception:
         log.seek(0)

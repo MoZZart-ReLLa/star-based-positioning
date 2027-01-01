@@ -16,6 +16,7 @@
   let selectedIds = new Set();
   let renderGeneration = 0;
   let deleteHold = null;
+  let showMarkedOnly = false;
 
   function positioning() {
     return window.PositionStarPositioning;
@@ -34,6 +35,19 @@
 
   function countText(count) {
     return count === 1 ? '1 Bild' : String(count) + ' Bilder';
+  }
+
+  function markedCountText(count) {
+    return count === 1 ? '1 markiertes Bild' : String(count) + ' markierte Bilder';
+  }
+
+  function isMarkedCapture(capture) {
+    return capture && (capture.skyCheck === 'no-sky' || capture.skyCheck === 'uncertain');
+  }
+
+  function visibleCaptures() {
+    const captures = getCaptures();
+    return showMarkedOnly ? captures.filter(isMarkedCapture) : captures;
   }
 
   function setDeleteLabel(text) {
@@ -117,7 +131,7 @@
     });
   }
 
-  function updateSelectionUi(captures) {
+  function updateSelectionUi(captures, totalCount) {
     if (!overlay) return;
     overlay.querySelectorAll('.gallery-item').forEach((item) => {
       const selected = selectedIds.has(item.dataset.captureId);
@@ -145,31 +159,65 @@
     setDeleteLabel(selectedIds.size > 0
       ? 'Auswahl löschen (' + selectedIds.size + ')'
       : 'Auswahl löschen');
+    const allCaptures = getCaptures();
+    const markedSelectedCount = Array.from(selectedIds).filter((id) =>
+      allCaptures.some((capture, index) => captureKey(capture, index) === id && isMarkedCapture(capture))
+    ).length;
+    const unmarkButton = document.getElementById('gallery-unmark');
+    if (unmarkButton) {
+      unmarkButton.disabled = markedSelectedCount === 0 || !module ||
+        typeof module.clearSkyMarking !== 'function';
+      unmarkButton.textContent = markedSelectedCount > 0
+        ? 'Markierung entfernen (' + markedSelectedCount + ')'
+        : 'Markierung entfernen';
+    }
     const count = document.getElementById('gallery-count');
-    if (count) count.textContent = countText(captures.length);
+    if (count) {
+      count.textContent = showMarkedOnly
+        ? markedCountText(captures.length)
+        : countText(typeof totalCount === 'number' ? totalCount : captures.length);
+    }
   }
 
   function toggleCapture(id) {
     cancelDeleteHold();
+    const allCaptures = getCaptures();
+    pruneSelection(allCaptures);
     if (selectedIds.has(id)) selectedIds.delete(id);
     else selectedIds.add(id);
-    updateSelectionUi(getCaptures());
+    updateSelectionUi(visibleCaptures(), allCaptures.length);
   }
 
   function toggleAll() {
     cancelDeleteHold();
-    const captures = getCaptures();
+    const allCaptures = getCaptures();
+    pruneSelection(allCaptures);
+    const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
     if (captures.length === 0) return;
-    pruneSelection(captures);
     const allSelected = captures.every((capture, index) =>
       selectedIds.has(captureKey(capture, index))
     );
     if (allSelected) {
-      selectedIds.clear();
+      captures.forEach((capture, index) => selectedIds.delete(captureKey(capture, index)));
     } else {
       captures.forEach((capture, index) => selectedIds.add(captureKey(capture, index)));
     }
-    updateSelectionUi(captures);
+    updateSelectionUi(captures, allCaptures.length);
+  }
+
+  function unmarkSelected() {
+    cancelDeleteHold();
+    const allCaptures = getCaptures();
+    pruneSelection(allCaptures);
+    const module = positioning();
+    if (!module || typeof module.clearSkyMarking !== 'function') return;
+    const markedIds = Array.from(selectedIds).filter((id) =>
+      allCaptures.some((capture, index) => captureKey(capture, index) === id && isMarkedCapture(capture))
+    );
+    if (markedIds.length === 0) return;
+    module.clearSkyMarking(markedIds);
+    markedIds.forEach((id) => selectedIds.delete(id));
+    renderGallery();
   }
 
   function renderGallery() {
@@ -178,13 +226,22 @@
     const currentOverlay = overlay;
     const generation = ++renderGeneration;
     const isCurrentItem = () => overlay === currentOverlay && renderGeneration === generation;
-    const captures = getCaptures();
-    pruneSelection(captures);
+    const allCaptures = getCaptures();
+    pruneSelection(allCaptures);
+    const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
     const grid = document.getElementById('gallery-grid');
     const empty = document.getElementById('gallery-empty');
+    const filterButton = document.getElementById('gallery-filter-marked');
+    if (filterButton) {
+      filterButton.textContent = showMarkedOnly ? 'Alle Bilder' : 'Nur markierte';
+      filterButton.setAttribute('aria-pressed', showMarkedOnly ? 'true' : 'false');
+    }
     grid.innerHTML = '';
     grid.hidden = captures.length === 0;
     empty.hidden = captures.length !== 0;
+    empty.textContent = showMarkedOnly
+      ? 'Keine markierten Bilder vorhanden.'
+      : 'Noch keine Bilder vorhanden.';
 
     captures.forEach((capture, index) => {
       const id = captureKey(capture, index);
@@ -239,7 +296,7 @@
       });
       grid.appendChild(item);
     });
-    updateSelectionUi(captures);
+    updateSelectionUi(captures, allCaptures.length);
   }
 
   function deleteSelected() {
@@ -270,7 +327,9 @@
       '</div>' +
       '<div class="gallery-toolbar">' +
         '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
+        '<button type="button" class="gallery-action" id="gallery-filter-marked" aria-pressed="false">Nur markierte</button>' +
         '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false">Alle auswählen</button>' +
+        '<button type="button" class="gallery-action" id="gallery-unmark" disabled>Markierung entfernen</button>' +
         '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled>' +
           '<span class="gallery-delete-label">Auswahl löschen</span>' +
           '<span class="gallery-delete-progress" aria-hidden="true">' +
@@ -289,8 +348,17 @@
     modal.querySelector('#gallery-close').addEventListener('click', () => {
       if (isCurrentModal()) closeGallery();
     });
+    modal.querySelector('#gallery-filter-marked').addEventListener('click', () => {
+      if (isCurrentModal()) {
+        showMarkedOnly = !showMarkedOnly;
+        renderGallery();
+      }
+    });
     modal.querySelector('#gallery-select-all').addEventListener('click', () => {
       if (isCurrentModal()) toggleAll();
+    });
+    modal.querySelector('#gallery-unmark').addEventListener('click', () => {
+      if (isCurrentModal()) unmarkSelected();
     });
     const deleteButton = modal.querySelector('#gallery-delete');
     deleteButton.addEventListener('pointerdown', (event) => {
@@ -342,6 +410,7 @@
     previousBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     selectedIds.clear();
+    showMarkedOnly = false;
     buildGalleryModal();
     const closeButton = document.getElementById('gallery-close');
     if (closeButton) closeButton.focus();

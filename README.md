@@ -38,14 +38,14 @@ Falls nach einer Aktualisierung noch das alte Icon oder der alte Name angezeigt 
 
 ## Offline-Verhalten
 
-`sw.js` speichert beim Installieren alle Dateien der App-Shell im Cache `position-v55`:
+`sw.js` speichert beim Installieren alle Dateien der App-Shell im Cache `position-v56`:
 
 - Seitenaufrufe verwenden online das Netz und offline die zwischengespeicherte `index.html`.
 - Lokale statische Dateien werden bevorzugt aus dem Cache geladen.
 - Alte Caches der früheren Notiz-Vorlage werden bei der Aktivierung entfernt.
 - Es werden keine Drittanbieter- oder Cross-Origin-Anfragen zwischengespeichert.
 
-Wenn sich eine zwischengespeicherte Datei ändert, `CACHE_NAME` in `sw.js` erhöhen, beispielsweise von `position-v55` auf `position-v55`. Dadurch erhält die installierte App beim nächsten Online-Besuch die neue Version.
+Wenn sich eine zwischengespeicherte Datei ändert, `CACHE_NAME` in `sw.js` erhöhen, beispielsweise von `position-v56` auf `position-v57`. Dadurch erhält die installierte App beim nächsten Online-Besuch die neue Version.
 
 ## Anpassen
 

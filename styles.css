@@ -771,6 +771,12 @@ body {
   color: var(--accent);
 }
 
+.gallery-action[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent);
+}
+
 .gallery-action:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

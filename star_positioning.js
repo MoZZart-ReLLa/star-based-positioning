@@ -805,6 +805,27 @@
     document.dispatchEvent(new CustomEvent('position-captures-changed'));
   }
 
+  function clearSkyMarking(ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return false;
+    const requested = new Set(ids
+      .filter((id) => id !== null && id !== undefined)
+      .map((id) => String(id)));
+    let changed = false;
+    captures.forEach((capture) => {
+      if (!requested.has(String(capture.id))) return;
+      if (capture.skyCheck !== 'no-sky' && capture.skyCheck !== 'uncertain') return;
+      capture.skyCheck = 'sky';
+      capture.skyCheckInfo = {
+        status: 'sky',
+        reason: 'manually-cleared',
+        checkedAt: Date.now(),
+      };
+      changed = true;
+    });
+    if (changed) dispatchCapturesChanged();
+    return changed;
+  }
+
   function validatePendingCaptures() {
     const pending = captures.filter((capture) => capture.skyCheck === 'pending');
     if (pending.length === 0) return;
@@ -864,6 +885,7 @@
       return captures.map(copyCapture);
     },
     deleteCaptures: deleteCaptures,
+    clearSkyMarking: clearSkyMarking,
     interpolateMotionSamples: interpolateMotionSamples,
   };
 })();
