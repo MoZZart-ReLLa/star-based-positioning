@@ -171,6 +171,8 @@ class PwaTests(unittest.TestCase):
         self.assertIn('Gallery.createGalleryButton()', app)
         self.assertNotIn('cameraLabel', app)
         self.assertNotIn('Sternhimmel fotografieren', app)
+        self.assertNotIn('Kamera und Bewegungssensor bereit', camera)
+        self.assertNotIn('Richte sie auf den Sternhimmel', camera)
         self.assertNotIn('.camera-label', styles)
         self.assertIn("button.id = 'gallery-open'", gallery)
         self.assertIn("overlay.id = 'gallery-modal'", gallery)

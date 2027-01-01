@@ -213,7 +213,7 @@
     if (ready) {
       if (changed) {
         clearError();
-        setStatus('Kamera und Bewegungssensor bereit. Richte sie auf den Sternhimmel und löse aus.');
+        setStatus('');
       }
       return;
     }

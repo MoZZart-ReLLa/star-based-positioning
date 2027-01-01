@@ -370,7 +370,10 @@ def run_test():
                 galleryAfterCamera: document.getElementById('camera-open').nextElementSibling === document.getElementById('gallery-open'),
                 coordinatesPreserved: Boolean(document.getElementById('coord-lat')),
                 calibrationPreserved: Boolean(document.querySelector('.calibration-btn')),
-                cameraAfterCalibration: Boolean(document.querySelector('.calibration-row + .camera-row')),
+                cameraAfterCalibration: Boolean(
+                  document.querySelector('.cards-row .card-calibration') &&
+                  document.querySelector('.cards-row .card-media #camera-open')
+                ),
               };
             """)
             assert initial['button'] and initial['icon'], initial
