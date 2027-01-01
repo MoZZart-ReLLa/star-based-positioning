@@ -254,6 +254,39 @@ def hold_delete(client, duration_ms=1200, sample_ms=700):
     """)
 
 
+def wait_for_sky_checks(client, expected_count):
+    client.execute(f'window.__expectedSkyChecks = {int(expected_count)};')
+    result = client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const deadline = Date.now() + 10000;
+      (function check() {
+        const captures = window.PositionStarPositioning.getCaptures();
+        const settled = captures.every((capture) =>
+          capture.skyCheck === 'sky' || capture.skyCheck === 'no-sky'
+        );
+        if (captures.length >= window.__expectedSkyChecks && settled) {
+          done({
+            count: captures.length,
+            statuses: captures.map((capture) => capture.skyCheck),
+            infos: captures.map((capture) => capture.skyCheckInfo),
+          });
+          return;
+        }
+        if (Date.now() > deadline) {
+          done({
+            error: 'Timeout bei der Sternprüfung',
+            count: captures.length,
+            statuses: captures.map((capture) => capture.skyCheck),
+          });
+          return;
+        }
+        setTimeout(check, 50);
+      })();
+    """)
+    assert 'statuses' in result, result
+    return result
+
+
 def assert_capture_consistent(capture):
     bracket = capture['rawMotionBracket']
     before = bracket['before']
@@ -394,6 +427,46 @@ def run_test():
             assert pure['beforeTooOld'] is None and pure['afterTooLate'] is None, pure
             assert pure['tooWide'] is None and pure['missing'] is None, pure
             print('0. Reine Interpolation: ±40 ms erlaubt, ±51 ms verworfen; Faktor 0,5 bei t=1040.')
+
+            sky_cases = client.execute("""
+              function makeCase(background, drawStars, moonSize) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 96;
+                canvas.height = 96;
+                const context = canvas.getContext('2d');
+                context.fillStyle = background;
+                context.fillRect(0, 0, 96, 96);
+                if (drawStars) {
+                  context.fillStyle = '#ffffff';
+                  for (let row = 0; row < 8; row += 1) {
+                    for (let column = 0; column < 8; column += 1) {
+                      context.fillRect(6 + column * 11, 6 + row * 11, 1, 1);
+                    }
+                  }
+                }
+                if (moonSize) {
+                  context.fillStyle = '#ffffff';
+                  context.fillRect(30, 30, moonSize, moonSize);
+                }
+                return window.PositionSkyCheck.analyzeImageData(context.getImageData(0, 0, 96, 96));
+              }
+              return {
+                starry: makeCase('#050914', true, 0),
+                darkNoStars: makeCase('#050914', false, 0),
+                daylight: makeCase('#9cc3e5', true, 0),
+                smallMoon: makeCase('#050914', true, 5),
+                largeMoon: makeCase('#050914', false, 30),
+              };
+            """)
+            assert sky_cases['starry']['status'] == 'sky', sky_cases
+            assert sky_cases['starry']['starComponents'] >= 8, sky_cases
+            assert sky_cases['starry']['darkPixelRatio'] >= 0.35, sky_cases
+            assert sky_cases['darkNoStars']['status'] == 'no-sky', sky_cases
+            assert sky_cases['daylight']['status'] == 'no-sky', sky_cases
+            assert sky_cases['smallMoon']['status'] == 'no-sky', sky_cases
+            assert sky_cases['smallMoon']['largeBrightComponents'] >= 1, sky_cases
+            assert sky_cases['largeMoon']['status'] == 'no-sky', sky_cases
+            print('0b. Stern-Heuristik: dunkle Punkte als Himmel, Tageslicht/ohne Punkte/große helle Fläche nicht.')
 
             # Zählt die echten Aufrufe und merkt sich den Stream für die
             # Prüfung, dass die Kamera nach Aufnahme und Schließen stoppt.
@@ -724,7 +797,12 @@ def run_test():
               };
             """)
             assert all(closed.values()), closed
-            print('3. Zweites Bild direkt mit demselben Stream; Schließen stoppt Stream und stellt Fokus her.')
+            sky_after_close = wait_for_sky_checks(client, 2)
+            assert sky_after_close['count'] == 2, sky_after_close
+            assert all(status in ('sky', 'no-sky') for status in sky_after_close['statuses']), sky_after_close
+            assert all(isinstance(info, dict) and isinstance(info.get('starComponents'), (int, float))
+                       for info in sky_after_close['infos']), sky_after_close
+            print('3. Zweites Bild direkt mit demselben Stream; Schließen stoppt Stream, prüft neue Bilder und stellt Fokus her.')
 
             # Simuliert eine verweigerte Berechtigung und danach eine erfolgreiche
             # Wiederholung über den im Fehlerfall sichtbaren Button.
@@ -1317,6 +1395,8 @@ def run_test():
 
             # Galerie mit den drei zuvor aufgenommenen Bildern: Einzel- und
             # Gesamtauswahl sind Toggles, Löschen verändert denselben Bestand.
+            sky_before_gallery = wait_for_sky_checks(client, 3)
+            assert sky_before_gallery['count'] == 3, sky_before_gallery
             client.execute("""
               document.getElementById('gallery-open').focus();
               document.getElementById('gallery-open').click();
@@ -1324,11 +1404,15 @@ def run_test():
             gallery_initial = client.execute("""
               const captures = window.PositionStarPositioning.getCaptures();
               const items = Array.from(document.querySelectorAll('.gallery-item'));
+              window.__gallerySampleDataUrl = captures[0].dataUrl;
               return {
                 modalPresent: Boolean(document.getElementById('gallery-modal')),
                 itemCount: items.length,
                 ids: items.map((item) => item.dataset.captureId),
                 expectedIds: captures.map((capture) => String(capture.id)),
+                statuses: captures.map((capture) => capture.skyCheck),
+                warningCount: document.querySelectorAll('.gallery-warning').length,
+                sampleDataUrl: captures[0].dataUrl,
                 imagesMatch: items.every((item, index) =>
                   item.querySelector('img').getAttribute('src') === captures[index].dataUrl
                 ),
@@ -1348,6 +1432,9 @@ def run_test():
             assert gallery_initial['selectAllText'] == 'Alle auswählen', gallery_initial
             assert gallery_initial['deleteDisabled'] and gallery_initial['emptyHidden'], gallery_initial
             assert gallery_initial['bodyOverflow'] == 'hidden', gallery_initial
+            assert all(status in ('sky', 'no-sky') for status in gallery_initial['statuses']), gallery_initial
+            expected_warnings = sum(1 for status in gallery_initial['statuses'] if status == 'no-sky')
+            assert gallery_initial['warningCount'] == expected_warnings, gallery_initial
             gallery_ids = gallery_initial['ids']
 
             client.execute("""
@@ -1515,6 +1602,47 @@ def run_test():
             """)
             assert all(gallery_closed.values()), gallery_closed
             print('16. Galerie: Toggles und Hold-to-Delete mit rotem Fortschritt nach 1 s funktionieren.')
+
+            synthetic_gallery = client.execute("""
+              const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+              window.__originalGetCaptures = window.PositionStarPositioning.getCaptures;
+              window.__syntheticCaptures = [
+                { id: 'synthetic-no-sky', dataUrl: pixel, skyCheck: 'no-sky' },
+                { id: 'synthetic-sky', dataUrl: pixel, skyCheck: 'sky' },
+              ];
+              window.PositionStarPositioning.getCaptures = function () {
+                return window.__syntheticCaptures;
+              };
+              document.getElementById('gallery-open').click();
+              const warning = document.querySelector('.gallery-warning');
+              const warningStyle = warning ? getComputedStyle(warning) : null;
+              const items = Array.from(document.querySelectorAll('.gallery-item'));
+              return {
+                modalPresent: Boolean(document.getElementById('gallery-modal')),
+                itemCount: items.length,
+                warningCount: document.querySelectorAll('.gallery-warning').length,
+                warningColor: warningStyle ? warningStyle.borderBottomColor : null,
+                warningTop: warningStyle ? warningStyle.top : null,
+                warningRight: warningStyle ? warningStyle.right : null,
+                warningAria: warning ? warning.getAttribute('aria-label') : null,
+                itemAria: items.length ? items[0].getAttribute('aria-label') : null,
+                skyItemAria: items.length > 1 ? items[1].getAttribute('aria-label') : null,
+              };
+            """)
+            assert synthetic_gallery['modalPresent'] and synthetic_gallery['itemCount'] == 2, synthetic_gallery
+            assert synthetic_gallery['warningCount'] == 1, synthetic_gallery
+            assert synthetic_gallery['warningColor'] == 'rgb(220, 38, 38)', synthetic_gallery
+            assert synthetic_gallery['warningTop'] == '6px' and synthetic_gallery['warningRight'] == '6px', synthetic_gallery
+            assert synthetic_gallery['warningAria'] == 'Kein Sternenhimmel erkannt', synthetic_gallery
+            assert 'kein Sternenhimmel erkannt' in synthetic_gallery['itemAria'], synthetic_gallery
+            assert 'kein Sternenhimmel' not in synthetic_gallery['skyItemAria'], synthetic_gallery
+            client.execute("""
+              window.PositionGallery.closeGallery();
+              window.PositionStarPositioning.getCaptures = window.__originalGetCaptures;
+              delete window.__originalGetCaptures;
+              delete window.__syntheticCaptures;
+            """)
+            print('17. Galerie zeigt genau für no-sky-Bilder das rote Warn Dreieck oben rechts.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:

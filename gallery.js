@@ -213,6 +213,14 @@
 
       item.appendChild(image);
       item.appendChild(indicator);
+      if (capture.skyCheck === 'no-sky') {
+        const warning = document.createElement('span');
+        warning.className = 'gallery-warning';
+        warning.setAttribute('role', 'img');
+        warning.setAttribute('aria-label', 'Kein Sternenhimmel erkannt');
+        item.setAttribute('aria-label', 'Bild ' + (index + 1) + ' auswählen; kein Sternenhimmel erkannt');
+        item.appendChild(warning);
+      }
       item.appendChild(label);
       item.addEventListener('click', () => {
         if (isCurrentItem()) toggleCapture(id);
@@ -348,6 +356,10 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && overlay) closeGallery();
+  });
+
+  document.addEventListener('position-captures-changed', () => {
+    if (overlay) renderGallery();
   });
 
   window.PositionGallery = {

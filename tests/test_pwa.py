@@ -180,6 +180,11 @@ class PwaTests(unittest.TestCase):
         self.assertIn('Alle auswählen', gallery)
         self.assertIn('deleteCaptures', gallery)
         self.assertIn('deleteCaptures', camera)
+        self.assertIn("skyCheck: 'pending'", camera)
+        self.assertIn('function validatePendingCaptures', camera)
+        self.assertIn('gallery-warning', gallery)
+        self.assertIn('position-captures-changed', gallery)
+        self.assertIn('border-bottom: 19px solid #dc2626', styles)
         self.assertIn('DELETE_HOLD_MS = 1000', gallery)
         self.assertIn('function startDeleteHold', gallery)
         self.assertIn("addEventListener('pointerdown'", gallery)
@@ -192,6 +197,18 @@ class PwaTests(unittest.TestCase):
         self.assertLess(html.index('./gallery.js'), html.index('./app.js'))
         self.assertIn('./gallery.js', worker)
 
+    def test_sky_check_module_is_local_and_wired(self):
+        sky = (ROOT / 'sky_check.js').read_text(encoding='utf-8')
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        worker = (ROOT / 'sw.js').read_text(encoding='utf-8')
+        self.assertIn('window.PositionSkyCheck', sky)
+        self.assertIn('function analyzePixels', sky)
+        self.assertIn('function checkDataUrl', sky)
+        self.assertIn('MIN_STAR_COMPONENTS', sky)
+        self.assertIn('./sky_check.js', html)
+        self.assertLess(html.index('./sky_check.js'), html.index('./app.js'))
+        self.assertIn('./sky_check.js', worker)
+
     def test_all_html_assets_are_relative_and_exist(self):
         for url in self.inspector.assets:
             with self.subTest(asset=url):
@@ -203,7 +220,7 @@ class PwaTests(unittest.TestCase):
     def test_service_worker_precaches_complete_app_shell(self):
         urls = set(app_shell_urls())
         expected = {
-            './', './index.html', './styles.css', './star_positioning.js', './gallery.js', './app.js',
+            './', './index.html', './styles.css', './star_positioning.js', './sky_check.js', './gallery.js', './app.js',
             './manifest.webmanifest', './icons/favicon.svg', './icons/icon-192.png',
             './icons/icon-512.png', './icons/apple-touch-icon.png',
         }
@@ -221,7 +238,7 @@ class PwaTests(unittest.TestCase):
                     self.assertGreater(len(response.read()), 0)
 
     def test_runtime_has_no_external_dependencies(self):
-        for name in ('index.html', 'styles.css', 'star_positioning.js', 'gallery.js', 'app.js', 'sw.js', 'manifest.webmanifest'):
+        for name in ('index.html', 'styles.css', 'star_positioning.js', 'sky_check.js', 'gallery.js', 'app.js', 'sw.js', 'manifest.webmanifest'):
             source = (ROOT / name).read_text(encoding='utf-8')
             with self.subTest(file=name):
                 self.assertIsNone(re.search(r'https?://', source), f'Externe URL in {name}')

@@ -887,7 +887,7 @@ body {
 .gallery-select-indicator {
   position: absolute;
   top: 7px;
-  right: 7px;
+  left: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -904,6 +904,20 @@ body {
 .gallery-item.is-selected .gallery-select-indicator {
   background: var(--accent);
   color: #ffffff;
+}
+
+.gallery-warning {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-bottom: 19px solid #dc2626;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
 }
 
 .gallery-empty {

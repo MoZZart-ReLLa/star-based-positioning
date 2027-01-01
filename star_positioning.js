@@ -128,6 +128,7 @@
     cancelPendingCapture();
     stopStream();
     stopMotionUpdates();
+    validatePendingCaptures();
     if (overlay) {
       overlay.remove();
       overlay = null;
@@ -583,6 +584,8 @@
 
     captures.push({
       id: nextCaptureId++,
+      skyCheck: 'pending',
+      skyCheckInfo: null,
       dataUrl: frame.dataUrl,
       mimeType: 'image/jpeg',
       width: frame.width,
@@ -775,6 +778,7 @@
 
   function copyCapture(capture) {
     return Object.assign({}, capture, {
+      skyCheckInfo: capture.skyCheckInfo ? Object.assign({}, capture.skyCheckInfo) : null,
       frame: Object.assign({}, capture.frame),
       rawAcceleration: copyMotionSample(capture.rawAcceleration),
       rawMotionBracket: {
@@ -795,6 +799,50 @@
     const deleted = previousLength - captures.length;
     if (deleted > 0) updateCaptureCounter();
     return deleted;
+  }
+
+  function dispatchCapturesChanged() {
+    document.dispatchEvent(new CustomEvent('position-captures-changed'));
+  }
+
+  function validatePendingCaptures() {
+    const pending = captures.filter((capture) => capture.skyCheck === 'pending');
+    if (pending.length === 0) return;
+    pending.forEach((capture) => {
+      capture.skyCheck = 'checking';
+    });
+    const checker = window.PositionSkyCheck;
+    if (!checker || typeof checker.checkDataUrl !== 'function') {
+      pending.forEach((capture) => {
+        capture.skyCheck = 'no-sky';
+        capture.skyCheckInfo = {
+          status: 'no-sky',
+          reason: 'checker-unavailable',
+          checkedAt: Date.now(),
+        };
+      });
+      dispatchCapturesChanged();
+      return;
+    }
+
+    Promise.all(pending.map((capture) => (
+      Promise.resolve(checker.checkDataUrl(capture.dataUrl)).then((info) => {
+        capture.skyCheck = info && info.status === 'sky' ? 'sky' : 'no-sky';
+        capture.skyCheckInfo = info || {
+          status: capture.skyCheck,
+          reason: 'empty-result',
+          checkedAt: Date.now(),
+        };
+      }).catch((error) => {
+        capture.skyCheck = 'no-sky';
+        capture.skyCheckInfo = {
+          status: 'no-sky',
+          reason: 'check-failed',
+          error: String((error && error.message) || error),
+          checkedAt: Date.now(),
+        };
+      })
+    ))).then(dispatchCapturesChanged);
   }
 
   document.addEventListener('keydown', (event) => {

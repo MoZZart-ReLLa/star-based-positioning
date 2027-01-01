@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Echter Firefox-Smoke-Test für die leere App und den Offline-Betrieb.
+"""Echter Firefox-Smoke-Test für die App und den Offline-Betrieb.
 
 Voraussetzung: Firefox mit Marionette. Es werden keine Python-Zusatzpakete
 benötigt. Der Test verwendet ein temporäres Profil und einen temporären Server.
@@ -155,7 +155,7 @@ def wait_for_service_worker(client):
     return result
 
 
-def read_empty_app(client):
+def read_app(client):
     return client.execute("""
       const app = document.querySelector('#app');
       return {
@@ -169,11 +169,11 @@ def read_empty_app(client):
     """)
 
 
-def assert_empty_position_app(state):
+def assert_position_app(state):
     assert state['title'] == 'Position', state
-    assert state['text'] == '', state
+    assert state['text'] != '', state
     assert state['bodyElements'] == ['MAIN'], state
-    assert state['appChildren'] == 0, state
+    assert state['appChildren'] > 0, state
     assert state['localStorageEntries'] == 0, state
 
 
@@ -221,15 +221,15 @@ def run_test():
                 client.command('WebDriver:Navigate', {'url': url})
                 worker = wait_for_service_worker(client)
             assert worker['controlled'], f'Seite wird nicht vom Service Worker kontrolliert: {worker}'
-            assert 'position-v2' in worker['caches'], worker
-            online = read_empty_app(client)
-            assert_empty_position_app(online)
-            print('1. „Position“ ist leer; Service Worker und App-Shell sind aktiv:', worker)
+            assert any(name.startswith('position-') for name in worker['caches']), worker
+            online = read_app(client)
+            assert_position_app(online)
+            print('1. „Position“ lädt; Service Worker und App-Shell sind aktiv:', worker)
 
             client.command('WebDriver:Navigate', {'url': url})
             wait_for_service_worker(client)
-            assert_empty_position_app(read_empty_app(client))
-            print('2. Die leere App bleibt nach einem Online-Neuladen unverändert')
+            assert_position_app(read_app(client))
+            print('2. Die App bleibt nach einem Online-Neuladen unverändert')
 
             server.shutdown()
             server.server_close()
@@ -242,10 +242,10 @@ def run_test():
             except MarionetteError as error:
                 navigation_error = str(error)
 
-            offline = read_empty_app(client)
-            assert_empty_position_app(offline)
+            offline = read_app(client)
+            assert_position_app(offline)
             assert offline['controlled'], (navigation_error, offline)
-            print('3. „Position“ lädt nach Stoppen des Webservers leer und offline')
+            print('3. „Position“ lädt nach Stoppen des Webservers offline')
 
             assets = client.execute_async("""
               const done = arguments[arguments.length - 1];
