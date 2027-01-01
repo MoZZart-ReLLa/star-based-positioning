@@ -182,6 +182,78 @@ def wait_for_error(client):
     return result
 
 
+def press_delete(client, duration_ms):
+    client.execute(f'window.__deletePressDuration = {int(duration_ms)};')
+    return client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const button = document.getElementById('gallery-delete');
+      const fill = button.querySelector('.gallery-delete-progress');
+      const initialClip = getComputedStyle(fill).clipPath;
+      const eventInit = {
+        bubbles: true, cancelable: true, button: 0,
+        pointerId: 73, pointerType: 'touch', isPrimary: true,
+      };
+      button.dispatchEvent(new PointerEvent('pointerdown', eventInit));
+      setTimeout(() => {
+        const during = {
+          progress: parseFloat(button.style.getPropertyValue('--delete-progress')),
+          holding: button.classList.contains('is-holding'),
+          fillBackground: getComputedStyle(fill).backgroundColor,
+          fillClip: getComputedStyle(fill).clipPath,
+          captureCount: window.PositionStarPositioning.getCaptures().length,
+        };
+        button.dispatchEvent(new PointerEvent('pointerup', eventInit));
+        setTimeout(() => done({
+          during: during,
+          initialClip: initialClip,
+          afterClip: getComputedStyle(fill).clipPath,
+          afterProgress: parseFloat(button.style.getPropertyValue('--delete-progress')),
+          afterHolding: button.classList.contains('is-holding'),
+          captureCount: window.PositionStarPositioning.getCaptures().length,
+        }), 60);
+      }, window.__deletePressDuration);
+    """)
+
+
+def hold_delete(client, duration_ms=1700, sample_ms=1200):
+    client.execute(f"""
+      window.__deleteHoldDuration = {int(duration_ms)};
+      window.__deleteSampleAt = {int(sample_ms)};
+    """)
+    return client.execute_async("""
+      const done = arguments[arguments.length - 1];
+      const button = document.getElementById('gallery-delete');
+      const fill = button.querySelector('.gallery-delete-progress');
+      const initialClip = getComputedStyle(fill).clipPath;
+      const eventInit = {
+        bubbles: true, cancelable: true, button: 0,
+        pointerId: 74, pointerType: 'touch', isPrimary: true,
+      };
+      let sample = null;
+      button.dispatchEvent(new PointerEvent('pointerdown', eventInit));
+      setTimeout(() => {
+        sample = {
+          progress: parseFloat(button.style.getPropertyValue('--delete-progress')),
+          holding: button.classList.contains('is-holding'),
+          fillBackground: getComputedStyle(fill).backgroundColor,
+          fillClip: getComputedStyle(fill).clipPath,
+          captureCount: window.PositionStarPositioning.getCaptures().length,
+        };
+      }, window.__deleteSampleAt);
+      setTimeout(() => {
+        button.dispatchEvent(new PointerEvent('pointerup', eventInit));
+        setTimeout(() => done({
+          sample: sample,
+          initialClip: initialClip,
+          finalClip: getComputedStyle(fill).clipPath,
+          finalProgress: parseFloat(button.style.getPropertyValue('--delete-progress')),
+          finalHolding: button.classList.contains('is-holding'),
+          captureCount: window.PositionStarPositioning.getCaptures().length,
+        }), 60);
+      }, window.__deleteHoldDuration);
+    """)
+
+
 def assert_capture_consistent(capture):
     bracket = capture['rawMotionBracket']
     before = bracket['before']
@@ -1356,8 +1428,27 @@ def run_test():
               items[0].click();
               items[1].click();
               window.__staleAfterDeleteItem = items[0];
-              document.getElementById('gallery-delete').click();
             """)
+            short_press = press_delete(client, 300)
+            assert short_press['during']['captureCount'] == 3, short_press
+            assert 0 < short_press['during']['progress'] < 100, short_press
+            assert short_press['during']['holding'], short_press
+            assert short_press['during']['fillBackground'] == 'rgb(220, 38, 38)', short_press
+            assert short_press['during']['fillClip'] != short_press['initialClip'], short_press
+            assert short_press['captureCount'] == 3, short_press
+            assert short_press['afterClip'] == short_press['initialClip'], short_press
+            assert short_press['afterProgress'] == 0 and not short_press['afterHolding'], short_press
+
+            partial_hold = hold_delete(client)
+            assert partial_hold['sample']['captureCount'] == 3, partial_hold
+            assert partial_hold['sample']['holding'], partial_hold
+            assert partial_hold['sample']['progress'] > short_press['during']['progress'], partial_hold
+            assert partial_hold['sample']['fillBackground'] == 'rgb(220, 38, 38)', partial_hold
+            assert partial_hold['sample']['fillClip'] != partial_hold['initialClip'], partial_hold
+            assert partial_hold['captureCount'] == 1, partial_hold
+            assert partial_hold['finalClip'] == partial_hold['initialClip'], partial_hold
+            assert partial_hold['finalProgress'] == 0 and not partial_hold['finalHolding'], partial_hold
+
             after_partial_delete = client.execute("""
               const captures = window.PositionStarPositioning.getCaptures();
               const items = document.querySelectorAll('.gallery-item');
@@ -1388,7 +1479,12 @@ def run_test():
             client.execute("document.getElementById('gallery-select-all').click();")
             client.execute("document.getElementById('gallery-select-all').click();")
             client.execute("document.getElementById('gallery-select-all').click();")
-            client.execute("document.getElementById('gallery-delete').click();")
+            final_hold = hold_delete(client)
+            assert final_hold['sample']['captureCount'] == 1, final_hold
+            assert final_hold['sample']['holding'], final_hold
+            assert final_hold['captureCount'] == 0, final_hold
+            assert final_hold['finalClip'] == final_hold['initialClip'], final_hold
+            assert final_hold['finalProgress'] == 0 and not final_hold['finalHolding'], final_hold
             gallery_empty = client.execute("""
               return {
                 captureCount: window.PositionStarPositioning.getCaptures().length,
@@ -1416,7 +1512,7 @@ def run_test():
               };
             """)
             assert all(gallery_closed.values()), gallery_closed
-            print('16. Galerie zeigt Bilder; Einzel-/Gesamt-Toggles und Löschen funktionieren.')
+            print('16. Galerie: Toggles und Hold-to-Delete mit rotem Fortschritt nach 1,5 s funktionieren.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:

@@ -781,9 +781,62 @@ body {
   cursor: not-allowed;
 }
 
-.gallery-delete:not(:disabled) {
+.gallery-delete {
+  --delete-progress: 0%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.gallery-delete:not(:disabled),
+.gallery-delete:not(:disabled):hover {
   border-color: #dc2626;
   color: #dc2626;
+}
+
+.gallery-delete-label {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+}
+
+.gallery-delete-progress {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: inherit;
+  background: #dc2626;
+  color: #ffffff;
+  font: inherit;
+  white-space: nowrap;
+  pointer-events: none;
+  clip-path: inset(0 calc(100% - var(--delete-progress)) 0 0);
+}
+
+.gallery-delete-progress-label {
+  display: block;
+}
+
+.gallery-delete.is-holding {
+  cursor: progress;
+}
+
+.gallery-delete-hint {
+  flex: 0 0 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: right;
+}
+
+.gallery-delete-hint[hidden] {
+  display: none !important;
 }
 
 .gallery-grid {

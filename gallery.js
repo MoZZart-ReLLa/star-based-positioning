@@ -8,11 +8,14 @@
       '<path d="m4 17 5-5 4 4 2-2 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>' +
     '</svg>';
 
+  const DELETE_HOLD_MS = 1500;
+
   let overlay = null;
   let returnFocus = null;
   let previousBodyOverflow = null;
   let selectedIds = new Set();
   let renderGeneration = 0;
+  let deleteHold = null;
 
   function positioning() {
     return window.PositionStarPositioning;
@@ -33,7 +36,68 @@
     return count === 1 ? '1 Bild' : String(count) + ' Bilder';
   }
 
+  function setDeleteLabel(text) {
+    const button = document.getElementById('gallery-delete');
+    if (!button) return;
+    const label = button.querySelector('.gallery-delete-label');
+    const progressLabel = button.querySelector('.gallery-delete-progress-label');
+    if (label) label.textContent = text;
+    if (progressLabel) progressLabel.textContent = text;
+  }
+
+  function setDeleteProgress(button, progress) {
+    const clamped = Math.max(0, Math.min(1, progress));
+    button.style.setProperty('--delete-progress', (clamped * 100).toFixed(2) + '%');
+  }
+
+  function cancelDeleteHold(input) {
+    const hold = deleteHold;
+    if (!hold) return;
+    if (input && input.pointerId !== undefined && hold.pointerId !== input.pointerId) return;
+    if (input && input.key !== undefined && hold.key !== input.key) return;
+    deleteHold = null;
+    if (hold.frameId !== null) cancelAnimationFrame(hold.frameId);
+    if (hold.timeoutId !== null) clearTimeout(hold.timeoutId);
+    hold.button.classList.remove('is-holding');
+    setDeleteProgress(hold.button, 0);
+  }
+
+  function startDeleteHold(button, input) {
+    if (deleteHold || button.disabled || !overlay ||
+        button !== document.getElementById('gallery-delete')) return null;
+    const hold = {
+      button: button,
+      overlay: overlay,
+      pointerId: input.pointerId,
+      key: input.key,
+      frameId: null,
+      timeoutId: null,
+    };
+    deleteHold = hold;
+    button.classList.add('is-holding');
+    setDeleteProgress(button, 0);
+    const startedAt = performance.now();
+
+    const updateProgress = (now) => {
+      if (deleteHold !== hold) return;
+      const progress = Math.max(0, Math.min(1, (now - startedAt) / DELETE_HOLD_MS));
+      setDeleteProgress(button, progress);
+      if (progress < 1) hold.frameId = requestAnimationFrame(updateProgress);
+      else hold.frameId = null;
+    };
+    hold.frameId = requestAnimationFrame(updateProgress);
+    hold.timeoutId = setTimeout(() => {
+      if (deleteHold !== hold) return;
+      cancelDeleteHold();
+      if (overlay === hold.overlay && document.contains(button) && !button.disabled) {
+        deleteSelected();
+      }
+    }, DELETE_HOLD_MS);
+    return hold;
+  }
+
   function closeGallery() {
+    cancelDeleteHold();
     if (overlay) {
       overlay.remove();
       overlay = null;
@@ -77,22 +141,26 @@
       const canDelete = selectedIds.size > 0 && module &&
         typeof module.deleteCaptures === 'function';
       deleteButton.disabled = !canDelete;
-      deleteButton.textContent = selectedIds.size > 0
-        ? 'Auswahl löschen (' + selectedIds.size + ')'
-        : 'Auswahl löschen';
     }
+    setDeleteLabel(selectedIds.size > 0
+      ? 'Auswahl löschen (' + selectedIds.size + ')'
+      : 'Auswahl löschen');
+    const deleteHint = document.getElementById('gallery-delete-hint');
+    if (deleteHint) deleteHint.hidden = selectedIds.size === 0;
 
     const count = document.getElementById('gallery-count');
     if (count) count.textContent = countText(captures.length);
   }
 
   function toggleCapture(id) {
+    cancelDeleteHold();
     if (selectedIds.has(id)) selectedIds.delete(id);
     else selectedIds.add(id);
     updateSelectionUi(getCaptures());
   }
 
   function toggleAll() {
+    cancelDeleteHold();
     const captures = getCaptures();
     if (captures.length === 0) return;
     pruneSelection(captures);
@@ -109,6 +177,7 @@
 
   function renderGallery() {
     if (!overlay) return;
+    cancelDeleteHold();
     const currentOverlay = overlay;
     const generation = ++renderGeneration;
     const isCurrentItem = () => overlay === currentOverlay && renderGeneration === generation;
@@ -164,6 +233,7 @@
   }
 
   function deleteSelected() {
+    cancelDeleteHold();
     const captures = getCaptures();
     pruneSelection(captures);
     const module = positioning();
@@ -191,7 +261,14 @@
       '<div class="gallery-toolbar">' +
         '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
         '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false">Alle auswählen</button>' +
-        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled>Auswahl löschen</button>' +
+        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled ' +
+          'title="Zum Löschen 1,5 Sekunden gedrückt halten" aria-describedby="gallery-delete-hint">' +
+          '<span class="gallery-delete-label">Auswahl löschen</span>' +
+          '<span class="gallery-delete-progress" aria-hidden="true">' +
+            '<span class="gallery-delete-progress-label">Auswahl löschen</span>' +
+          '</span>' +
+        '</button>' +
+        '<p class="gallery-delete-hint" id="gallery-delete-hint" hidden>Zum Löschen 1,5 Sekunden gedrückt halten.</p>' +
       '</div>' +
       '<div class="gallery-grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Aufgenommene Bilder"></div>' +
       '<p class="gallery-empty" id="gallery-empty" hidden>Noch keine Bilder vorhanden.</p>';
@@ -207,8 +284,40 @@
     modal.querySelector('#gallery-select-all').addEventListener('click', () => {
       if (isCurrentModal()) toggleAll();
     });
-    modal.querySelector('#gallery-delete').addEventListener('click', () => {
-      if (isCurrentModal()) deleteSelected();
+    const deleteButton = modal.querySelector('#gallery-delete');
+    deleteButton.addEventListener('pointerdown', (event) => {
+      if (!isCurrentModal() || event.button !== 0) return;
+      event.preventDefault();
+      deleteButton.focus();
+      const hold = startDeleteHold(deleteButton, { pointerId: event.pointerId });
+      if (hold && typeof deleteButton.setPointerCapture === 'function') {
+        try {
+          deleteButton.setPointerCapture(event.pointerId);
+        } catch (error) {
+          // Synthetische Events besitzen keinen aktiven nativen Pointer.
+        }
+      }
+    });
+    ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach((type) => {
+      deleteButton.addEventListener(type, (event) => {
+        if (isCurrentModal()) cancelDeleteHold({ pointerId: event.pointerId });
+      });
+    });
+    deleteButton.addEventListener('keydown', (event) => {
+      if (!isCurrentModal() || event.repeat || (event.key !== ' ' && event.key !== 'Enter')) return;
+      event.preventDefault();
+      startDeleteHold(deleteButton, { key: event.key });
+    });
+    deleteButton.addEventListener('keyup', (event) => {
+      if (isCurrentModal() && (event.key === ' ' || event.key === 'Enter')) {
+        cancelDeleteHold({ key: event.key });
+      }
+    });
+    deleteButton.addEventListener('blur', () => {
+      if (isCurrentModal()) cancelDeleteHold();
+    });
+    deleteButton.addEventListener('contextmenu', (event) => {
+      if (isCurrentModal()) event.preventDefault();
     });
     overlay.addEventListener('click', (event) => {
       if (isCurrentModal() && event.target === currentOverlay) closeGallery();
