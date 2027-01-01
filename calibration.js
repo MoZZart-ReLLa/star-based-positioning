@@ -509,7 +509,7 @@
     modal.setAttribute('aria-label', 'Kalibrierung');
     modal.innerHTML =
       '<div class="modal-header">' +
-        '<h2 class="modal-title">Kalibrierung</h2>' +
+        '<h2 class="modal-title">' + (CAL_STATE.appendMode ? 'Kalibrierung verbessern' : 'Neue Kalibrierung') + '</h2>' +
         '<button type="button" class="modal-close" aria-label="Schließen">&times;</button>' +
       '</div>' +
       '<div class="modal-body" id="calib-body"></div>';
