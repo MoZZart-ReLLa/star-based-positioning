@@ -1518,6 +1518,24 @@ def run_test():
             assert all_cleared['text'] == 'Alle' and all_cleared['deleteDisabled'], all_cleared
             assert all_cleared['noneMarked'], all_cleared
 
+            client.execute("document.querySelector('.gallery-item').click();")
+            partial_before = client.execute('return window.PositionGallery.getSelectedIds();')
+            assert partial_before == [gallery_ids[0]], partial_before
+            client.execute("document.getElementById('gallery-select-all').click();")
+            partial_after = client.execute("""
+              return {
+                selectedIds: window.PositionGallery.getSelectedIds(),
+                deleteDisabled: document.getElementById('gallery-delete').disabled,
+                allUnmarked: Array.from(document.querySelectorAll('.gallery-item')).every(
+                  (item) => item.getAttribute('aria-selected') === 'false'
+                ),
+                selectAllPressed: document.getElementById('gallery-select-all').getAttribute('aria-pressed'),
+              };
+            """)
+            assert partial_after['selectedIds'] == [], partial_after
+            assert partial_after['deleteDisabled'] and partial_after['allUnmarked'], partial_after
+            assert partial_after['selectAllPressed'] == 'false', partial_after
+
             client.execute("""
               const items = document.querySelectorAll('.gallery-item');
               items[0].click();

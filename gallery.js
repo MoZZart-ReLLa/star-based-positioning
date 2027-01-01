@@ -228,10 +228,10 @@
     pruneSelection(allCaptures);
     const captures = showMarkedOnly ? allCaptures.filter(isMarkedCapture) : allCaptures;
     if (captures.length === 0) return;
-    const allSelected = captures.every((capture, index) =>
+    const anySelected = captures.some((capture, index) =>
       selectedIds.has(captureKey(capture, index))
     );
-    if (allSelected) {
+    if (anySelected) {
       captures.forEach((capture, index) => selectedIds.delete(captureKey(capture, index)));
     } else {
       captures.forEach((capture, index) => selectedIds.add(captureKey(capture, index)));
