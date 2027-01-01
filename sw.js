@@ -2,7 +2,7 @@
 
 const CACHE_PREFIX = 'position-';
 const LEGACY_CACHE_PREFIX = 'offline-notes-';
-const CACHE_NAME = `${CACHE_PREFIX}v65`;
+const CACHE_NAME = `${CACHE_PREFIX}v66`;
 const APP_SHELL = [
   './',
   './index.html',
