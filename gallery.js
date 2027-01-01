@@ -8,7 +8,7 @@
       '<path d="m4 17 5-5 4 4 2-2 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>' +
     '</svg>';
 
-  const DELETE_HOLD_MS = 1500;
+  const DELETE_HOLD_MS = 1000;
 
   let overlay = null;
   let returnFocus = null;
@@ -145,9 +145,6 @@
     setDeleteLabel(selectedIds.size > 0
       ? 'Auswahl löschen (' + selectedIds.size + ')'
       : 'Auswahl löschen');
-    const deleteHint = document.getElementById('gallery-delete-hint');
-    if (deleteHint) deleteHint.hidden = selectedIds.size === 0;
-
     const count = document.getElementById('gallery-count');
     if (count) count.textContent = countText(captures.length);
   }
@@ -261,14 +258,12 @@
       '<div class="gallery-toolbar">' +
         '<span class="gallery-count" id="gallery-count" role="status" aria-live="polite"></span>' +
         '<button type="button" class="gallery-action" id="gallery-select-all" aria-pressed="false">Alle auswählen</button>' +
-        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled ' +
-          'title="Zum Löschen 1,5 Sekunden gedrückt halten" aria-describedby="gallery-delete-hint">' +
+        '<button type="button" class="gallery-action gallery-delete" id="gallery-delete" disabled>' +
           '<span class="gallery-delete-label">Auswahl löschen</span>' +
           '<span class="gallery-delete-progress" aria-hidden="true">' +
             '<span class="gallery-delete-progress-label">Auswahl löschen</span>' +
           '</span>' +
         '</button>' +
-        '<p class="gallery-delete-hint" id="gallery-delete-hint" hidden>Zum Löschen 1,5 Sekunden gedrückt halten.</p>' +
       '</div>' +
       '<div class="gallery-grid" id="gallery-grid" role="listbox" aria-multiselectable="true" aria-label="Aufgenommene Bilder"></div>' +
       '<p class="gallery-empty" id="gallery-empty" hidden>Noch keine Bilder vorhanden.</p>';

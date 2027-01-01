@@ -828,17 +828,6 @@ body {
   cursor: progress;
 }
 
-.gallery-delete-hint {
-  flex: 0 0 100%;
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-align: right;
-}
-
-.gallery-delete-hint[hidden] {
-  display: none !important;
-}
-
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

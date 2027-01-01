@@ -215,7 +215,7 @@ def press_delete(client, duration_ms):
     """)
 
 
-def hold_delete(client, duration_ms=1700, sample_ms=1200):
+def hold_delete(client, duration_ms=1200, sample_ms=700):
     client.execute(f"""
       window.__deleteHoldDuration = {int(duration_ms)};
       window.__deleteSampleAt = {int(sample_ms)};
@@ -1335,11 +1335,13 @@ def run_test():
                 countText: document.getElementById('gallery-count').textContent,
                 selectAllText: document.getElementById('gallery-select-all').textContent,
                 deleteDisabled: document.getElementById('gallery-delete').disabled,
+                deleteHintAbsent: !document.getElementById('gallery-delete-hint'),
                 emptyHidden: document.getElementById('gallery-empty').hidden,
                 bodyOverflow: document.body.style.overflow,
               };
             """)
             assert gallery_initial['modalPresent'] and gallery_initial['itemCount'] == 3, gallery_initial
+            assert gallery_initial['deleteHintAbsent'], gallery_initial
             assert gallery_initial['ids'] == gallery_initial['expectedIds'], gallery_initial
             assert gallery_initial['imagesMatch'], gallery_initial
             assert gallery_initial['countText'] == '3 Bilder', gallery_initial
@@ -1512,7 +1514,7 @@ def run_test():
               };
             """)
             assert all(gallery_closed.values()), gallery_closed
-            print('16. Galerie: Toggles und Hold-to-Delete mit rotem Fortschritt nach 1,5 s funktionieren.')
+            print('16. Galerie: Toggles und Hold-to-Delete mit rotem Fortschritt nach 1 s funktionieren.')
 
             print('BROWSER CAMERA TEST: OK')
     except Exception:
